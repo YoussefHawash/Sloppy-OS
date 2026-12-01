@@ -1,0 +1,279 @@
+import { Theme, Icons, Icon, Button, Caption, SectionHeader, Tag } from "theme.slint";
+import { Keyboard } from "terminal.slint";
+
+export struct WifiNetwork {
+    ssid: string,
+    bssid: string,
+    security: string,
+    signal: int,
+    active: bool,
+    needs-password: bool,
+    supported: bool,
+}
+
+export global WifiState {
+    in property <[WifiNetwork]> networks;
+    in property <bool> busy;
+    in property <bool> joined;
+    in-out property <string> status;
+    callback scan();
+    callback join(string, string);
+    pure callback remove-last(string) -> string;
+}
+
+// Four signal bars, lit up to the network's strength.
+component SignalBars inherits Rectangle {
+    in property <int> signal;
+    in property <color> tone: Theme.accent;
+    width: 22px;
+    height: 18px;
+    for i in 4: Rectangle {
+        x: i * 6px;
+        y: parent.height - self.height;
+        width: 4px;
+        height: 6px + i * 4px;
+        border-radius: 1px;
+        background: root.signal > i * 25 ? root.tone : Theme.surface-hi;
+    }
+}
+
+component NetworkRow inherits Rectangle {
+    in property <WifiNetwork> network;
+    callback chosen();
+    height: 60px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: network.active ? Theme.accent.with-alpha(0.5) : Theme.line;
+    background: touch.pressed ? Theme.surface-hi : (network.active ? Theme.accent.with-alpha(0.06) : Theme.surface);
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 14px;
+        SignalBars {
+            y: (60px - self.height) / 2;
+            signal: network.signal;
+            tone: network.active ? Theme.accent : Theme.text;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: network.ssid;
+            color: Theme.text;
+            font-size: 17px;
+            font-weight: network.active ? 700 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if network.active: Tag {
+            y: (60px - self.height) / 2;
+            text: "connected";
+        }
+        Text {
+            text: network.security.to-uppercase();
+            color: Theme.dim;
+            font-family: Theme.mono;
+            font-size: 11px;
+            letter-spacing: 0.8px;
+            vertical-alignment: center;
+        }
+        Text {
+            min-width: 44px;
+            text: network.signal + "%";
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 13px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        enabled: !WifiState.busy && !network.active;
+        clicked => { root.chosen(); }
+    }
+}
+
+component JoinForm inherits Rectangle {
+    in property <WifiNetwork> network;
+    property <string> password;
+    property <bool> ready: !WifiState.busy && (!network.needs-password || !password.is-empty);
+
+    function submit() {
+        if (root.ready) {
+            WifiState.join(root.network.bssid, root.password);
+            root.password = "";
+        }
+    }
+
+    VerticalLayout {
+        padding-left: 40px;
+        padding-right: 40px;
+        spacing: 14px;
+        alignment: start;
+        SectionHeader {
+            text: "Join network";
+        }
+        Text {
+            text: network.ssid;
+            color: Theme.text;
+            font-size: 24px;
+            font-weight: 700;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            height: 52px;
+            spacing: 12px;
+            if network.needs-password: Rectangle {
+                horizontal-stretch: 1;
+                background: Theme.surface;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: Theme.accent.with-alpha(0.5);
+                TextInput {
+                    x: 16px;
+                    width: parent.width - 32px;
+                    text: root.password;
+                    input-type: InputType.password;
+                    read-only: true;
+                    enabled: false;
+                    single-line: true;
+                    color: Theme.text;
+                    font-family: Theme.mono;
+                    font-size: 18px;
+                    vertical-alignment: center;
+                }
+                if root.password.is-empty: Text {
+                    x: 16px;
+                    text: "Wi-Fi password";
+                    color: Theme.dim;
+                    font-size: 17px;
+                    vertical-alignment: center;
+                }
+            }
+            Button {
+                width: 150px;
+                text: "Connect";
+                tone: root.ready ? Theme.accent : Theme.surface;
+                edge: root.ready ? Theme.accent : Theme.line-hi;
+                text-color: root.ready ? Theme.accent-ink : Theme.muted;
+                clicked => { root.submit(); }
+            }
+            Rectangle { horizontal-stretch: network.needs-password ? 0 : 1; }
+        }
+        Text {
+            text: WifiState.status;
+            color: Theme.muted;
+            font-size: 16px;
+            wrap: word-wrap;
+        }
+    }
+
+    if network.needs-password && !WifiState.busy: Keyboard {
+        y: root.height - self.height;
+        width: root.width;
+        height: 290px;
+        text-entry: true;
+        key(text, special, ctrl, alt) => {
+            if (special == "enter") {
+                root.submit();
+            } else if (special == "bksp") {
+                root.password = WifiState.remove-last(root.password);
+            } else if (special == "" && root.password.character-count < 64) {
+                root.password += text;
+            }
+        }
+    }
+}
+
+export component WifiPage inherits Rectangle {
+    callback back();
+    property <WifiNetwork> selected;
+    property <bool> joined: WifiState.joined;
+    changed joined => {
+        if (self.joined) { self.selected = {}; }
+    }
+    background: Theme.bg;
+
+    HorizontalLayout {
+        x: 40px;
+        y: 20px;
+        width: root.width - 80px;
+        height: 48px;
+        spacing: 18px;
+        Button {
+            width: 150px;
+            tone: transparent;
+            text: root.selected.bssid.is-empty ? "Settings" : "Networks";
+            icon: Icons.back;
+            clicked => {
+                if (root.selected.bssid.is-empty) {
+                    root.back();
+                } else if (!WifiState.busy) {
+                    root.selected = {};
+                    WifiState.status = "";
+                }
+            }
+        }
+        Text {
+            text: "Wi-Fi";
+            color: Theme.text;
+            font-size: 24px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        Caption {
+            horizontal-stretch: 1;
+            text: WifiState.busy ? "SCANNING…" : WifiState.networks.length + " NETWORKS";
+            color: WifiState.busy ? Theme.accent : Theme.dim;
+            font-weight: 400;
+            vertical-alignment: center;
+        }
+        if root.selected.bssid.is-empty: Button {
+            width: 130px;
+            text: "Scan";
+            icon: Icons.restart;
+            text-color: WifiState.busy ? Theme.muted : Theme.text;
+            clicked => { WifiState.scan(); }
+        }
+    }
+
+    if root.selected.bssid.is-empty: VerticalLayout {
+        x: 40px;
+        y: 84px;
+        width: root.width - 80px;
+        height: root.height - 100px;
+        spacing: 12px;
+        if !WifiState.status.is-empty: Text {
+            text: WifiState.status;
+            color: Theme.muted;
+            font-size: 16px;
+            wrap: word-wrap;
+        }
+        Flickable {
+            vertical-stretch: 1;
+            content-width: self.width;
+            content-height: rows.preferred-height;
+            rows := VerticalLayout {
+                width: parent.width;
+                height: self.preferred-height;
+                spacing: 8px;
+                for network in WifiState.networks: NetworkRow {
+                    network: network;
+                    chosen => {
+                        if (network.supported) {
+                            root.selected = network;
+                            WifiState.status = "";
+                        } else {
+                            WifiState.status = "This network requires a different sign-in method.";
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if !root.selected.bssid.is-empty: JoinForm {
+        y: 88px;
+        width: root.width;
+        height: root.height - self.y;
+        network: root.selected;
+    }
+}

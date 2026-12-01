@@ -1,0 +1,16 @@
+[Unit]
+Description=Enable CPU core power-down in idle on CPUs 1-7 (PSCI c2 via exynos7870-cpupm)
+# The kernel boots with the state disabled (linux,default-off in the device tree),
+# so a kernel/firmware problem can never hang the boot; this turns it on.
+# CPU 0 is left in WFI: it handles all device interrupts (SD/Wi-Fi), and letting it
+# power down froze the tablet under heavy Wi-Fi traffic (tested 2026-11-29).
+After=sysinit.target
+ConditionPathExists=/sys/devices/system/cpu/cpu1/cpuidle/state1/disable
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'for c in 1 2 3 4 5 6 7; do echo 0 > /sys/devices/system/cpu/cpu$c/cpuidle/state1/disable; done'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

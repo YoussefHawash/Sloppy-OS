@@ -1,0 +1,435 @@
+// Smart Home: Wi-Fi lights/switches and every tailnet device, as round "bubble" cards
+// of dark glass over the wallpaper. Lights glow amber when on; devices carry their
+// controls as small round outlined buttons. Everything fits one screen (960x570):
+// a header, one row of lights, one row of devices.
+// No drop-shadow anywhere (re-rendered on every redraw on the tablet): glows are
+// stacked translucent circles.
+import { Theme, Icons, Icon, Caption, SectionHeader, Led, Toast } from "theme.slint";
+
+export struct HomeSwitch {
+    device: string,
+    dp: string,
+    name: string,
+    on: bool,
+    online: bool,
+    pending: bool,
+    detail: string,
+}
+
+export struct HomeDevice {
+    id: string,
+    name: string,
+    icon: string,
+    tint: color,
+    online: bool,
+    detail: string,
+    spotify: bool,
+    sleep: bool,
+    wake: bool,
+    ssh: bool,
+    busy: bool,
+}
+
+export global SmartHomeState {
+    in property <[HomeSwitch]> switches;
+    in property <[HomeDevice]> devices;
+    // Under the title, e.g. "3 devices online · 1 light on".
+    in property <string> summary;
+    // Shown instead of the lights / devices when there are none (or on error).
+    in property <string> switch-hint;
+    in property <string> device-hint;
+    in property <string> message;
+    in property <bool> message-error;
+    callback toggle(string, string, bool);
+    callback spotify(string);
+    callback sleep(string);
+    callback wake(string);
+    callback ssh(string);
+    callback dismiss();
+}
+
+global HomeLook {
+    out property <string> bulb: "M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z";
+    out property <color> warm: #ffc53d;
+    out property <color> warm-deep: #f08c00;
+    out property <length> card-w: 160px;
+    out property <length> card-h: 190px;
+    out property <length> light-h: 166px;
+}
+
+// Shared card body: rounded dark glass with a hairline edge; `glow` tints the edge.
+component Bubble inherits Rectangle {
+    in property <bool> pressed;
+    in property <color> glow: transparent;
+    border-radius: 28px;
+    border-width: 1px;
+    border-color: glow.alpha > 0 ? glow.with-alpha(0.55) : Theme.line-hi;
+    background: pressed ? Theme.glass-pressed : Theme.glass;
+}
+
+// A small round action button on a device card, outlined in its colour.
+component ActionBubble inherits Rectangle {
+    in property <string> icon;
+    in property <color> tone;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    border-width: 1px;
+    border-color: tone.with-alpha(0.55);
+    background: ta.pressed ? tone.with-alpha(0.35) : tone.with-alpha(0.12);
+    opacity: enabled ? 1 : 0.4;
+    Icon {
+        width: 20px;
+        height: 20px;
+        d: icon;
+        fill: root.tone;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component LightCard inherits Rectangle {
+    in property <HomeSwitch> sw;
+    property <bool> lit: sw.on && sw.online;
+    width: HomeLook.card-w;
+    height: HomeLook.light-h;
+    Bubble {
+        pressed: ta.pressed;
+        glow: root.lit ? HomeLook.warm : transparent;
+        width: parent.width;
+        height: parent.height;
+    }
+    // Warm wash at the top of a lit card.
+    if root.lit: Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: 110px;
+        border-radius: 27px;
+        background: @linear-gradient(180deg, HomeLook.warm.with-alpha(0.16) 0%, HomeLook.warm.with-alpha(0) 100%);
+    }
+    // Halo: two soft rings behind the bulb.
+    if root.lit: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 59px - self.height / 2;
+        width: 110px;
+        height: 110px;
+        border-radius: 55px;
+        background: HomeLook.warm.with-alpha(0.07);
+    }
+    if root.lit: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 59px - self.height / 2;
+        width: 98px;
+        height: 98px;
+        border-radius: 49px;
+        background: HomeLook.warm.with-alpha(0.12);
+    }
+    // The light itself: glows when on, an outlined ring when off.
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 16px;
+        width: 86px;
+        height: 86px;
+        border-radius: 43px;
+        background: root.lit ? @linear-gradient(160deg, #ffe08a 0%, HomeLook.warm 45%, HomeLook.warm-deep 100%)
+                             : #ffffff08;
+        border-width: root.lit ? 0 : 1px;
+        border-color: Theme.line-hi;
+        opacity: sw.pending ? 0.65 : (sw.online ? 1 : 0.5);
+        Icon {
+            width: 42px;
+            height: 42px;
+            d: HomeLook.bulb;
+            fill: root.lit ? #3a2400 : Theme.muted;
+        }
+    }
+    Text {
+        x: 12px;
+        y: 110px;
+        width: parent.width - 24px;
+        text: sw.name;
+        color: Theme.text;
+        font-size: 15px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+    // Status line: LED + state in caps.
+    HorizontalLayout {
+        x: (parent.width - self.preferred-width) / 2;
+        y: 134px;
+        width: min(self.preferred-width, parent.width - 24px);
+        height: 16px;
+        spacing: 7px;
+        Led {
+            y: 4px;
+            size: 7px;
+            tone: !sw.online ? Theme.danger : (root.lit ? HomeLook.warm : Theme.muted);
+            on: !sw.online || root.lit;
+        }
+        Caption {
+            text: sw.detail.to-uppercase();
+            color: root.lit ? HomeLook.warm : Theme.muted;
+            font-weight: root.lit ? 700 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    ta := TouchArea {
+        clicked => { SmartHomeState.toggle(sw.device, sw.dp, !sw.on); }
+    }
+}
+
+component DeviceCard inherits Rectangle {
+    in property <HomeDevice> dev;
+    width: HomeLook.card-w;
+    height: HomeLook.card-h;
+    Bubble {
+        width: parent.width;
+        height: parent.height;
+    }
+    // Avatar: OS icon in a ring of the device's colour; grey when offline.
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 16px;
+        width: 64px;
+        height: 64px;
+        border-radius: 32px;
+        border-width: 1px;
+        border-color: dev.online ? dev.tint.with-alpha(0.75) : Theme.line-hi;
+        background: dev.online ? @linear-gradient(160deg, dev.tint.with-alpha(0.38) 0%, dev.tint.with-alpha(0.1) 100%)
+                               : #ffffff08;
+        Icon {
+            width: 30px;
+            height: 30px;
+            d: dev.icon;
+            fill: dev.online ? dev.tint.brighter(0.6) : Theme.dim;
+        }
+        // Online dot, cut out of the ring.
+        Rectangle {
+            x: parent.width - 15px;
+            y: parent.height - 15px;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: #0b0f14;
+            Rectangle {
+                width: 10px;
+                height: 10px;
+                border-radius: 5px;
+                background: dev.online ? Theme.ok : Theme.dim;
+            }
+        }
+    }
+    Text {
+        x: 12px;
+        y: 88px;
+        width: parent.width - 24px;
+        text: dev.name;
+        color: dev.online ? Theme.text : Theme.muted;
+        font-size: 15px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+    Caption {
+        x: 12px;
+        y: 111px;
+        width: parent.width - 24px;
+        text: (dev.busy ? "Working…" : dev.detail).to-uppercase();
+        color: dev.busy ? Theme.accent : Theme.muted;
+        font-weight: 400;
+        letter-spacing: 0.8px;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+    HorizontalLayout {
+        x: (parent.width - self.preferred-width) / 2;
+        y: 136px;
+        height: 40px;
+        spacing: 8px;
+        if dev.spotify: ActionBubble {
+            icon: Icons.note;
+            tone: Theme.spotify;
+            enabled: !dev.busy;
+            clicked => { SmartHomeState.spotify(dev.id); }
+        }
+        if dev.sleep: ActionBubble {
+            icon: Icons.sleep;
+            tone: Theme.violet;
+            enabled: !dev.busy;
+            clicked => { SmartHomeState.sleep(dev.id); }
+        }
+        if dev.wake: ActionBubble {
+            icon: Icons.power;
+            tone: HomeLook.warm;
+            enabled: !dev.busy;
+            clicked => { SmartHomeState.wake(dev.id); }
+        }
+        if dev.ssh: ActionBubble {
+            icon: Icons.terminal;
+            tone: Theme.accent;
+            clicked => { SmartHomeState.ssh(dev.id); }
+        }
+    }
+}
+
+export component SmartHomePage inherits Rectangle {
+    in property <image> wallpaper;
+    property <length> gap: 14px;
+    property <length> content-w: root.width - 80px;
+    property <int> columns: max(1, floor((root.content-w + root.gap) / (HomeLook.card-w + root.gap)));
+    // Spread the cards over the full width.
+    property <length> step: (root.content-w - HomeLook.card-w) / max(1, root.columns - 1);
+    property <int> light-rows: floor((SmartHomeState.switches.length + root.columns - 1) / root.columns);
+    property <int> device-rows: floor((SmartHomeState.devices.length + root.columns - 1) / root.columns);
+
+    background: Theme.bg;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.wallpaper;
+        image-fit: cover;
+    }
+    // Dark scrim: the wallpaper stays visible but quiet behind the glass.
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: @linear-gradient(180deg, #07090ce0 0%, #07090cb0 100%);
+    }
+
+    Flickable {
+        width: root.width;
+        height: root.height;
+        content-height: body.preferred-height + 30px;
+        body := VerticalLayout {
+            x: 40px;
+            y: 14px;
+            width: root.content-w;
+            height: self.preferred-height;
+            alignment: start;
+            spacing: 12px;
+
+            // Header: title, live summary.
+            HorizontalLayout {
+                height: 34px;
+                spacing: 14px;
+                Text {
+                    text: "Smart Home";
+                    color: Theme.text;
+                    font-size: 24px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                if SmartHomeState.summary != "": Rectangle {
+                    y: 3px;
+                    height: 28px;
+                    width: sum-row.preferred-width;
+                    border-radius: 14px;
+                    border-width: 1px;
+                    border-color: Theme.line-hi;
+                    background: Theme.glass;
+                    sum-row := HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 14px;
+                        spacing: 9px;
+                        Led {
+                            y: (28px - self.height) / 2;
+                            size: 7px;
+                        }
+                        Text {
+                            text: SmartHomeState.summary;
+                            color: Theme.text;
+                            font-family: Theme.mono;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            SectionHeader {
+                text: "Lights";
+                note: "local · tuya";
+                tick: HomeLook.warm;
+            }
+            if SmartHomeState.switch-hint != "": Rectangle {
+                height: 64px;
+                border-radius: 18px;
+                border-width: 1px;
+                border-color: Theme.line-hi;
+                background: Theme.glass;
+                Icon {
+                    x: 20px;
+                    y: (parent.height - self.height) / 2;
+                    width: 24px;
+                    height: 24px;
+                    d: HomeLook.bulb;
+                    fill: Theme.dim;
+                }
+                Text {
+                    x: 58px;
+                    width: parent.width - 78px;
+                    text: SmartHomeState.switch-hint;
+                    color: Theme.muted;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            if SmartHomeState.switches.length > 0: Rectangle {
+                height: root.light-rows * HomeLook.light-h + max(0, root.light-rows - 1) * root.gap;
+                for sw[i] in SmartHomeState.switches: LightCard {
+                    x: mod(i, root.columns) * root.step;
+                    y: floor(i / root.columns) * (HomeLook.light-h + root.gap);
+                    sw: sw;
+                }
+            }
+
+            Rectangle { height: 2px; }
+            SectionHeader {
+                text: "Devices";
+                note: "tailnet";
+            }
+            if SmartHomeState.device-hint != "": Text {
+                text: SmartHomeState.device-hint;
+                color: Theme.muted;
+                font-size: 14px;
+                wrap: word-wrap;
+            }
+            if SmartHomeState.devices.length > 0: Rectangle {
+                height: root.device-rows * HomeLook.card-h + max(0, root.device-rows - 1) * root.gap;
+                for dev[i] in SmartHomeState.devices: DeviceCard {
+                    x: mod(i, root.columns) * root.step;
+                    y: floor(i / root.columns) * (HomeLook.card-h + root.gap);
+                    dev: dev;
+                }
+            }
+        }
+    }
+
+    // Result of the last action, floating at the bottom; tap to dismiss.
+    if SmartHomeState.message != "": Toast {
+        property <length> w: min(root.width - 80px, max(260px, self.text-w + 90px));
+        property <length> text-w: probe.preferred-width;
+        x: (root.width - self.w) / 2;
+        y: root.height - self.height - 18px;
+        width: self.w;
+        text: SmartHomeState.message;
+        error: SmartHomeState.message-error;
+        dismiss => { SmartHomeState.dismiss(); }
+        probe := Text {
+            visible: false;
+            text: SmartHomeState.message;
+            font-size: 14px;
+        }
+    }
+}

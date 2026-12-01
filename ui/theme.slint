@@ -1,0 +1,341 @@
+// Shared look and widgets for every module.
+//
+// The look: near-black blue-grey surfaces, 1px hairline borders instead of shadows
+// (drop-shadow is re-rendered on every redraw on the tablet), one cyan accent, and a
+// monospace face for labels and readouts. Colours with a meaning (ok / warn / danger)
+// are only used for state.
+
+export global Theme {
+    // Surfaces, darkest first.
+    out property <color> bg: #07090c;
+    out property <color> panel: #0b0e13;
+    out property <color> surface: #10141a;
+    out property <color> surface-hi: #182029;
+    out property <color> pressed: #222c38;
+    // Hairlines: card edges, dividers, grid lines.
+    out property <color> line: #ffffff12;
+    out property <color> line-hi: #ffffff24;
+    // Text.
+    out property <color> text: #e6edf3;
+    out property <color> muted: #8b96a3;
+    out property <color> dim: #566170;
+    // Accent and state colours.
+    out property <color> accent: #22d3ee;
+    out property <color> accent-ink: #03161b;
+    out property <color> ok: #3ddc97;
+    out property <color> warn: #f5b942;
+    out property <color> danger: #f2555a;
+    out property <color> violet: #8b8cf8;
+    out property <color> spotify: #1ed760;
+    // Translucent cards over a wallpaper.
+    out property <color> glass: #0b0f14cc;
+    out property <color> glass-pressed: #1a222ce6;
+    out property <string> mono: "DejaVu Sans Mono";
+}
+
+// Material Design icon paths (Apache 2.0), 24x24 viewbox.
+export global Icons {
+    out property <string> close: "M6.4 5L5 6.4l5.6 5.6L5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z";
+    out property <string> sleep: "M20.9 13.1A9 9 0 0 1 10.9 3.1 9 9 0 1 0 20.9 13.1z";
+    out property <string> download: "M11 3h2v9h4l-5 5-5-5h4zM5 18h14v3H5z";
+    out property <string> logout: "M3 3h9v2H5v14h7v2H3zM15 7l5 5-5 5v-4H8v-2h7z";
+
+    out property <string> play: "M8 5v14l11-7z";
+    out property <string> pause: "M6 19h4V5H6v14zm8-14v14h4V5h-4z";
+    out property <string> next: "M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z";
+    out property <string> prev: "M6 6h2v12H6zm3.5 6l8.5 6V6z";
+    out property <string> shuffle: "M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z";
+    out property <string> repeat: "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z";
+    out property <string> repeat-one: "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z";
+    out property <string> volume: "M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z";
+    out property <string> speaker: "M17 2H7c-1.1 0-2 .9-2 2v16c0 1.1.9 1.99 2 1.99L17 22c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-5 2c1.1 0 2 .9 2 2s-.9 2-2 2c-1.11 0-2-.9-2-2s.89-2 2-2zm0 16c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z";
+    out property <string> note: "M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z";
+    out property <string> lyrics-text: "M3 5h18v2H3zM3 11h18v2H3zM3 17h12v2H3z";
+    out property <string> lyrics-sync: "M3 5h18v2H3zM9 11h12v2H9zM3 17h18v2H3zM3 9v6l4-3z";
+    out property <string> terminal: "M20 4H4c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.59-2.59L7.5 9l4 4-4 4z";
+    out property <string> settings: "M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z";
+    out property <string> back: "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z";
+    out property <string> fullscreen: "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z";
+    out property <string> library: "M20 2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 5h-3v5.5c0 1.38-1.12 2.5-2.5 2.5S10 13.88 10 12.5s1.12-2.5 2.5-2.5c.57 0 1.08.19 1.5.51V5h4v2zM4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6z";
+    out property <string> chevron-right: "M8.6 16.6 13.2 12 8.6 7.4 10 6l6 6-6 6z";
+    out property <string> home: "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z";
+    out property <string> power: "M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z";
+    out property <string> restart: "M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z";
+    out property <string> wifi: "M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z";
+    out property <string> wifi-off: "M23.64 7c-.45-.34-4.93-4-11.64-4-1.5 0-2.89.19-4.15.48L18.18 13.8 23.64 7zm-6.6 8.22L3.27 1.44 2 2.72l2.05 2.06C1.91 5.76.59 6.82.36 7l11.63 14.49.01.01.01-.01 3.9-4.86 3.32 3.32 1.27-1.27-3.46-3.46z";
+    out property <string> battery: "M15.67 4H14V2h-4v2H8.33C7.6 4 7 4.6 7 5.33v15.33C7 21.4 7.6 22 8.33 22h7.33c.74 0 1.34-.6 1.34-1.33V5.33C17 4.6 16.4 4 15.67 4z";
+    out property <string> bolt: "M11 21h-1l1-7H7.5c-.88 0-.33-.75-.31-.78C8.48 10.94 10.42 7.54 13.01 3h1l-1 7h3.51c.4 0 .62.19.4.66C12.97 17.55 11 21 11 21z";
+    out property <string> keyboard: "M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z";
+    out property <string> brightness: "M20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12 20 8.69zM12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6zm0-10c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4z";
+}
+
+export component Icon inherits Path {
+    in property <string> d;
+    commands: d;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: Theme.text;
+    stroke-width: 0;
+}
+
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <length> size: 64px;
+    in property <length> icon-size: 32px;
+    in property <bool> on: false;
+    in property <bool> primary: false;
+    in property <color> tint: Theme.text;
+    callback clicked();
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: primary ? (ta.pressed ? Theme.accent.darker(30%) : Theme.accent)
+                        : (ta.pressed ? Theme.surface-hi : transparent);
+    Icon {
+        d: icon;
+        width: icon-size;
+        height: icon-size;
+        fill: primary ? Theme.accent-ink : (on ? Theme.accent : tint);
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Button inherits Rectangle {
+    in property <bool> enabled: true;
+    opacity: enabled ? 1 : 0.4;
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> icon-only: false;
+    accessible-role: button;
+    accessible-label: text;
+    in property <color> tone: Theme.surface-hi;
+    in property <color> text-color: Theme.text;
+    in property <color> edge: Theme.line-hi;
+    callback clicked();
+    height: 52px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: edge;
+    background: ta.pressed ? tone.darker(30%) : tone;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 10px;
+        alignment: center;
+        if icon != "": Icon {
+            d: icon;
+            width: 22px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            fill: text-color;
+        }
+        if !root.icon-only: Text {
+            text: root.text;
+            color: text-color;
+            font-size: 16px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+// Horizontal bar you can tap or drag. `value`, `changed()` and `released()` use 0..1.
+export component Bar inherits Rectangle {
+    in property <float> value;
+    in property <color> fill: Theme.accent;
+    callback changed(float);
+    callback released(float);
+    height: 40px;
+    property <float> shown: ta.pressed ? clamp(ta.mouse-x / self.width, 0, 1) : value;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.surface-hi;
+        Rectangle {
+            x: 0;
+            width: parent.width * shown;
+            border-radius: 2px;
+            background: fill;
+        }
+    }
+    // Ring knob.
+    Rectangle {
+        x: parent.width * shown - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        width: ta.pressed ? 24px : 18px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.bg;
+        border-width: 3px;
+        border-color: fill;
+    }
+    ta := TouchArea {
+        moved => { root.changed(clamp(self.mouse-x / root.width, 0, 1)); }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.up) {
+                root.released(clamp(self.mouse-x / root.width, 0, 1));
+            }
+        }
+    }
+}
+
+// A card: flat surface with a hairline edge.
+export component Panel inherits Rectangle {
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.surface;
+}
+
+// Small monospace caps label for section titles, units and keys.
+export component Caption inherits Text {
+    font-family: Theme.mono;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    color: Theme.muted;
+}
+
+// Section title: accent tick, caps label, a hairline to the right, optional note at
+// the end of the line. Pass the text in any case; it is shown in capitals.
+export component SectionHeader inherits Rectangle {
+    in property <string> text;
+    in property <string> note;
+    in property <color> tick: Theme.accent;
+    height: 18px;
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: 11px;
+        border-radius: 1px;
+        background: root.tick;
+    }
+    label := Caption {
+        x: 11px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.text.to-uppercase();
+    }
+    note-text := Caption {
+        x: parent.width - self.width;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.note.to-uppercase();
+        color: Theme.dim;
+        font-weight: 400;
+    }
+    Rectangle {
+        x: label.x + label.width + 12px;
+        y: parent.height / 2;
+        width: max(0px, (root.note != "" ? note-text.x - 12px : parent.width) - self.x);
+        height: 1px;
+        background: Theme.line;
+    }
+}
+
+// Status light with a soft halo when on.
+export component Led inherits Rectangle {
+    in property <color> tone: Theme.ok;
+    in property <bool> on: true;
+    in property <length> size: 8px;
+    width: size;
+    height: size;
+    if root.on: Rectangle {
+        x: -root.size / 2;
+        y: -root.size / 2;
+        width: root.size * 2;
+        height: root.size * 2;
+        border-radius: root.size;
+        background: root.tone.with-alpha(0.2);
+    }
+    Rectangle {
+        border-radius: root.size / 2;
+        background: root.on ? root.tone : Theme.dim;
+    }
+}
+
+// On/off switch.
+export component Toggle inherits Rectangle {
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    width: 50px;
+    height: 28px;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: on ? Theme.accent.with-alpha(0.7) : Theme.line-hi;
+    background: on ? Theme.accent.with-alpha(0.2) : Theme.surface-hi;
+    opacity: enabled ? 1 : 0.4;
+    Rectangle {
+        x: root.on ? parent.width - self.width - 4px : 4px;
+        y: 4px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: root.on ? Theme.accent : Theme.muted;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.toggled(!root.on); }
+    }
+}
+
+// Small outlined monospace tag, e.g. EXIT or LAN.
+export component Tag inherits Rectangle {
+    in property <string> text;
+    in property <color> tone: Theme.accent;
+    width: t.preferred-width + 14px;
+    height: 20px;
+    border-radius: 5px;
+    border-width: 1px;
+    border-color: tone.with-alpha(0.45);
+    background: tone.with-alpha(0.12);
+    t := Text {
+        text: root.text.to-uppercase();
+        color: root.tone;
+        font-family: Theme.mono;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+}
+
+// Result of the last action; tap to dismiss.
+export component Toast inherits Rectangle {
+    in property <string> text;
+    in property <bool> error;
+    callback dismiss();
+    height: 44px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: error ? Theme.danger.with-alpha(0.5) : Theme.line-hi;
+    background: error ? #1c0d10f2 : #0e141bf2;
+    Led {
+        x: 16px;
+        y: (parent.height - self.height) / 2;
+        tone: root.error ? Theme.danger : Theme.ok;
+    }
+    Text {
+        x: 34px;
+        width: parent.width - 70px;
+        text: root.text;
+        color: root.error ? #ffb3b5 : Theme.text;
+        font-size: 14px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Icon {
+        x: parent.width - 30px;
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        d: Icons.close;
+        fill: Theme.muted;
+    }
+    TouchArea { clicked => { root.dismiss(); } }
+}

@@ -1,0 +1,50 @@
+--- a/drivers/mmc/core/pwrseq_simple.c
++++ b/drivers/mmc/core/pwrseq_simple.c
+@@ -27,9 +27,11 @@
+ struct mmc_pwrseq_simple {
+ 	struct mmc_pwrseq pwrseq;
+ 	bool clk_enabled;
++	u32 power_on_delay_us;
+ 	u32 post_power_on_delay_ms;
+ 	u32 power_off_delay_us;
+ 	struct clk *ext_clk;
++	struct gpio_desc *power_gpio;
+ 	struct gpio_descs *reset_gpios;
+ 	struct reset_control *reset_ctrl;
+ };
+@@ -74,6 +76,11 @@
+ 		reset_control_assert(pwrseq->reset_ctrl);
+ 	} else
+ 		mmc_pwrseq_simple_set_gpios_value(pwrseq, 1);
++
++	if (pwrseq->power_gpio) {
++		gpiod_set_value_cansleep(pwrseq->power_gpio, 1);
++		fsleep(pwrseq->power_on_delay_us);
++	}
+ }
+ 
+ static void mmc_pwrseq_simple_post_power_on(struct mmc_host *host)
+@@ -102,6 +109,9 @@
+ 		usleep_range(pwrseq->power_off_delay_us,
+ 			2 * pwrseq->power_off_delay_us);
+ 
++	if (pwrseq->power_gpio)
++		gpiod_set_value_cansleep(pwrseq->power_gpio, 0);
++
+ 	if (!IS_ERR(pwrseq->ext_clk) && pwrseq->clk_enabled) {
+ 		clk_disable_unprepare(pwrseq->ext_clk);
+ 		pwrseq->clk_enabled = false;
+@@ -156,6 +166,13 @@
+ 		}
+ 	}
+ 
++	pwrseq->power_gpio = devm_gpiod_get_optional(dev, "power", GPIOD_OUT_LOW);
++	if (IS_ERR(pwrseq->power_gpio))
++		return dev_err_probe(dev, PTR_ERR(pwrseq->power_gpio),
++				     "power GPIO not ready\n");
++
++	device_property_read_u32(dev, "power-on-delay-us",
++				 &pwrseq->power_on_delay_us);
+ 	device_property_read_u32(dev, "post-power-on-delay-ms",
+ 				 &pwrseq->post_power_on_delay_ms);
+ 	device_property_read_u32(dev, "power-off-delay-us",

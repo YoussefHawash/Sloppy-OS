@@ -1,0 +1,76 @@
+#!/sbin/busybox sh
+# Normal-slot boot for the Debian filesystem staged on this tablet.
+set -eu
+bb=/sbin/busybox
+root=/newroot
+device=/dev/mmcblk0p23
+
+fail() {
+    printf 'SM-T585 Debian boot stopped: %s\n' "$*" >/dev/console
+    if [ -c /dev/tty1 ]; then
+        printf 'SM-T585 Debian boot stopped: %s\n' "$*" >/dev/tty1
+    fi
+    "$bb" sleep 5
+    "$bb" poweroff -f
+    while :; do "$bb" sleep 60; done
+}
+
+"$bb" mount -t devtmpfs devtmpfs /dev || fail "could not mount /dev"
+"$bb" mount -t proc proc /proc || fail "could not mount /proc"
+"$bb" mount -t sysfs sysfs /sys || fail "could not mount /sys"
+"$bb" mount -t tmpfs -o mode=755,nosuid,nodev tmpfs /run || fail "could not mount /run"
+
+for module in exynos7870-thermal exynos7870-adc fts1ba90a; do
+    "$bb" insmod "/sbin/$module.ko" || fail "$module did not load"
+done
+
+for sensor in tablet-soc tablet-battery; do
+    available=
+    for zone in /sys/class/thermal/thermal_zone*; do
+        if [ -r "$zone/type" ] && [ "$("$bb" cat "$zone/type")" = "$sensor" ] &&
+            "$bb" cat "$zone/temp" >/dev/null; then
+            available=1
+            break
+        fi
+    done
+    [ "$available" = 1 ] || fail "$sensor is unavailable"
+done
+
+attempt=0
+while [ ! -b "$device" ] && [ "$attempt" -lt 10 ]; do
+    "$bb" sleep 1
+    attempt=$((attempt + 1))
+done
+[ -b "$device" ] || fail "internal root partition missing"
+
+# These flags apply to the other partition devices for this boot.
+for partition in /dev/mmcblk0p* /dev/mmcblk0boot*; do
+    [ -b "$partition" ] || continue
+    [ "$partition" != "$device" ] || continue
+    "$bb" blockdev --setro "$partition" || fail "could not protect $partition"
+done
+
+read -r uuid </etc/root-uuid
+# This BusyBox has no blkid; findfs uses the same volume-ID code.
+found=$("$bb" findfs "UUID=$uuid" 2>/dev/null) || fail "the expected Debian root is absent"
+[ "$found" = "$device" ] || fail "the Debian root UUID is on $found, not $device"
+# ext2/3/4 superblock magic 0xEF53 at byte 1080; mount -t ext4 enforces ext4.
+magic=$("$bb" hexdump -s 1080 -n 2 -e '2/1 "%02x"' "$device") || fail "could not read the root superblock"
+[ "$magic" = "53ef" ] || fail "the Debian filesystem is not ext4"
+"$bb" mount -t ext4 -o ro "$device" "$root" || fail "could not mount the Debian root"
+[ -x "$root/sbin/init" ] || fail "Debian init is absent"
+[ -r "$root/etc/debian_version" ] || fail "Debian release information is absent"
+for dir in proc sys run dev; do
+    [ -d "$root/$dir" ] || fail "the Debian root is missing $dir"
+done
+moved=
+for dir in proc sys run dev; do
+    if ! "$bb" mount -o move "/$dir" "$root/$dir"; then
+        for previous in $moved; do
+            "$bb" mount -o move "$root/$previous" "/$previous"
+        done
+        fail "could not move /$dir into the Debian root"
+    fi
+    moved="$dir $moved"
+done
+exec "$bb" switch_root "$root" /sbin/init

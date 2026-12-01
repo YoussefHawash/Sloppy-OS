@@ -1,0 +1,1771 @@
+// T3 Code module: your T3 Code agents, from the tablet.
+// Left: environment, project, threads. Right: the open thread (model picker,
+// conversation, composer), a new thread, usage, or the add-environment/project forms.
+// Data comes from src/modules/t3, which talks to each environment through
+// the T3 Code server over HTTP and WebSocket.
+//
+// Scrolling: lists are drawn in a clipped Rectangle and moved by one TouchArea on
+// top (rows have none), so a drag can start anywhere, even on a row; a tap is
+// mapped to the row under the finger. Messages are pre-rendered images (see
+// src/modules/t3/text.rs) so scrolling them only copies pixels.
+
+import { Theme, Icons, Icon, Button } from "theme.slint";
+import { T3Keyboard } from "t3-keyboard.slint";
+
+export struct T3Project {
+    id: string,
+    title: string,
+    sub: string,
+    running: int,
+}
+
+export struct T3Thread {
+    id: string,
+    title: string,
+    sub: string,
+    section: bool,
+    collapsed: bool,
+    count: int,
+    // running | completed | failed | interrupted | waiting | idle
+    status: string,
+}
+
+export struct T3Msg {
+    user: bool,
+    text: string,
+    pending: bool,
+    photo: bool,
+    key: string,
+    activity-key: string,
+    expanded: bool,
+    detail: bool,
+    section-label: bool,
+    has-img: bool,
+    img: image,
+    w: length,
+    h: length,
+}
+
+export struct T3Env {
+    name: string,
+    sub: string,
+    current: bool,
+}
+
+// A row of the model picker: a provider heading or one of its models.
+export struct T3Choice {
+    heading: bool,
+    label: string,
+    on: bool,
+    next: bool,
+    logo: image,
+}
+
+export struct T3InputOption {
+    label: string,
+    detail: string,
+    selected: bool,
+}
+
+export struct T3UsageWindow {
+    label: string,
+    remaining: float,
+    available: bool,
+    resets: string,
+}
+
+export struct T3UsageAccount {
+    label: string,
+    logo: image,
+    stale: bool,
+    session: T3UsageWindow,
+    weekly: T3UsageWindow,
+}
+
+export global T3State {
+    in property <string> env-name: "PC";
+    in property <string> host-text: "Connecting…";
+    in property <bool> host-error: false;
+    // The full error (e.g. a Tailscale approval link), shown in the empty right pane.
+    in property <string> error-detail;
+    in property <bool> loading: false;
+
+    // Left column: "threads" | "projects" | "envs".
+    in-out property <string> left: "threads";
+    in-out property <bool> sidebar-open: true;
+    // Right side: "" | "thread" | "new" | "input" | "models" | "usage" | "add-env" | "add-project".
+    in-out property <string> right: "";
+
+    in property <[T3Env]> envs;
+    in property <[T3Project]> projects;
+    in property <string> project-id;
+    in property <string> project-title: "Projects";
+    in property <[T3Thread]> threads;
+    in property <bool> threads-loading: false;
+
+    in property <string> thread-id;
+    in property <string> title;
+    in property <string> status;
+    in property <string> status-text;
+    in property <string> meta;
+    in property <string> model-label;
+    in property <string> new-model-label: "Default model";
+    in property <[T3Msg]> messages;
+    in property <bool> messages-loading: false;
+    in property <int> scroll-serial: 0;
+
+    in property <bool> input-available;
+    in property <bool> input-busy;
+    in property <bool> input-approval;
+    in property <string> input-title;
+    in property <string> input-sub;
+    in property <string> input-prompt;
+    in property <string> input-reason;
+    in property <string> input-error;
+    in property <[T3InputOption]> input-options;
+    in property <bool> input-custom;
+    in property <bool> input-can-skip;
+    in property <bool> input-previous;
+    in property <bool> input-last;
+    in-out property <string> input-answer;
+
+    in property <[T3Choice]> choices;
+    in property <string> choices-note;
+    in property <string> choices-title;
+
+    in property <[T3UsageAccount]> usage-accounts;
+    in property <string> usage-note;
+
+    // Text fields. `focus` is the one the keyboard types into.
+    in-out property <string> draft;
+    in-out property <string> f-name;
+    in-out property <string> f-pairing-link;
+    in-out property <string> f-path;
+    in-out property <string> f-title;
+    in-out property <string> focus: "draft";
+    in-out property <bool> keyboard-open: false;
+
+    // The conversation is drawn by Rust (modules/t3/chat.rs via platform/overlay.rs)
+    // while `direct` is on; ChatScroll reports where it is and how far it scrolled.
+    in property <bool> direct: false;
+    in property <length> direct-h;
+    in-out property <length> chat-x;
+    in-out property <length> chat-y;
+    in-out property <length> chat-w;
+    in-out property <length> chat-h;
+    in-out property <length> chat-offset;
+
+    in property <bool> sending: false;
+    in property <bool> changing-model: false;
+    in property <string> notice;
+    in property <string> form-status;
+    in property <bool> form-error: false;
+    in property <bool> form-busy: false;
+
+    callback select-env(int);
+    callback remove-env(int);
+    callback select-project(string);
+    callback select-thread(string);
+    callback new-thread();
+    callback send();
+    callback open-input();
+    callback choose-input(int);
+    callback step-input(bool);
+    callback refresh();
+    callback open-models();
+    callback choose(int);
+    callback open-usage();
+    callback toggle-inline-activity(length, length) -> bool;
+    callback toggle-category(string);
+
+    callback open-add-env();
+    callback open-add-project();
+    callback submit-env();
+    callback submit-project();
+    callback close-panel();
+    pure callback remove-last(string) -> string;
+}
+
+global T3Icons {
+    out property <string> refresh: "M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z";
+    out property <string> add: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z";
+    out property <string> send: "M2.01 21L23 12 2.01 3 2 10l15 2-15 2z";
+    out property <string> folder: "M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z";
+    out property <string> expand: "M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z";
+    out property <string> chat: "M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z";
+    out property <string> check: "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z";
+    out property <string> close: "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z";
+    out property <string> usage: "M12 2v2a8 8 0 1 1-8 8H2A10 10 0 1 0 12 2zm-2 .2A10 10 0 0 0 2.2 10h2.1a8 8 0 0 1 5.7-5.7z";
+    out property <string> sidebar: "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm0 2v12h5V6H4zm7 0v12h9V6h-9z";
+    out property <string> forward: "M9 6l6 6-6 6 1.5 1.5L18 12l-7.5-7.5z";
+    out property <string> computer: "M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z";
+    out property <string> spark: "M12 2l2.4 7.2H22l-6.2 4.5 2.4 7.3L12 16.5 5.8 21l2.4-7.3L2 9.2h7.6z";
+}
+
+global T3Colors {
+    out property <color> running: #4f9dff;
+    out property <color> waiting: #f5a524;
+    out property <color> failed: Theme.danger;
+    out property <color> done: #6f6f7d;
+    out property <color> panel: Theme.panel;
+    // Keep in sync with BUBBLE / BG in src/modules/t3/mod.rs (pre-rendered text).
+    out property <color> bubble: #182029;
+    out property <color> line: Theme.line;
+    public pure function status(s: string) -> color {
+        return s == "running" ? self.running
+            : s == "waiting" ? self.waiting
+            : s == "failed" ? self.failed
+            : s == "interrupted" ? self.waiting.darker(25%)
+            : self.done;
+    }
+}
+
+// ---------------------------------------------------------------- scrolling
+
+// Fixed-height rows; one TouchArea on top scrolls on drag and reports taps by row.
+component ListScroll inherits Rectangle {
+    in property <length> row-h: 56px;
+    in property <length> gap: 2px;
+    in property <length> pad: 8px;
+    in property <int> count;
+    out property <int> pressed: -1;
+    in-out property <length> offset: 0px;
+    callback clicked(int, length);
+    clip: true;
+    property <length> content-h: root.pad * 2 + root.count * root.row-h + max(0, root.count - 1) * root.gap;
+    property <length> max-off: max(0px, root.content-h - root.height);
+    property <bool> dragging: false;
+    property <length> from: 0px;
+    changed max-off => {
+        if (root.offset > root.max-off) { root.offset = root.max-off; }
+    }
+    function row-at(y: length) -> int {
+        let v = y + root.offset - root.pad;
+        let i = floor(v / (root.row-h + root.gap));
+        if (v < 0 || i >= root.count || v - i * (root.row-h + root.gap) > root.row-h) {
+            return -1;
+        }
+        return i;
+    }
+    VerticalLayout {
+        x: root.pad;
+        y: root.pad - root.offset;
+        width: root.width - root.pad * 2;
+        height: max(0px, root.content-h - root.pad * 2);
+        spacing: root.gap;
+        alignment: start;
+        @children
+    }
+    if root.max-off > 0: Rectangle {
+        x: root.width - 5px;
+        y: (root.height - self.height) * (root.offset / root.max-off);
+        width: 3px;
+        height: max(28px, root.height * root.height / root.content-h);
+        border-radius: 1.5px;
+        background: #ffffff28;
+    }
+    TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.dragging = false;
+                root.from = root.offset;
+                root.pressed = root.row-at(self.mouse-y);
+            } else if (e.kind == PointerEventKind.up) {
+                if (!root.dragging && root.pressed >= 0) {
+                    root.clicked(root.pressed, self.mouse-x);
+                }
+                root.pressed = -1;
+                root.dragging = false;
+            } else if (e.kind == PointerEventKind.cancel) {
+                root.pressed = -1;
+                root.dragging = false;
+            }
+        }
+        moved => {
+            if (!root.dragging && abs(self.mouse-y - self.pressed-y) > 8px) {
+                root.dragging = true;
+                root.pressed = -1;
+            }
+            if (root.dragging) {
+                root.offset = clamp(root.from - (self.mouse-y - self.pressed-y), 0px, root.max-off);
+            }
+        }
+    }
+}
+
+// Variable-height content (the conversation). Sticks to the bottom while you are
+// there; `bottom-serial` changes jump to the bottom.
+component ChatScroll inherits Rectangle {
+    in property <length> pad: 20px;
+    in property <length> gap: 14px;
+    in property <int> bottom-serial;
+    // Direct mode: the content is drawn outside Slint (T3State.direct), so only
+    // the scroll position is kept here and the children stay hidden.
+    in property <bool> direct: false;
+    in property <length> direct-h;
+    in-out property <length> offset: 0px;
+    callback tapped();
+    clip: true;
+    property <length> content-h: root.direct ? root.direct-h : col.preferred-height;
+    property <length> max-off: max(0px, root.content-h - root.height);
+    property <bool> stick: true;
+    property <bool> dragging: false;
+    property <length> from: 0px;
+    property <float> velocity;
+    property <length> sample-y;
+    property <duration> sample-time;
+    property <duration> frame-time;
+    property <bool> interrupted-glide;
+
+    function scroll(to: length) {
+        root.offset = clamp(to, 0px, root.max-off);
+        root.stick = root.offset >= root.max-off - 2px;
+    }
+
+    glide := Timer {
+        running: false;
+        interval: 16ms;
+        triggered => {
+            let now = animation-tick();
+            let elapsed = clamp((now - root.frame-time) / 1ms, 1, 48);
+            root.frame-time = now;
+            let next = root.offset + root.velocity * elapsed * 1px;
+            root.scroll(next);
+            root.velocity *= pow(0.994, elapsed);
+            if abs(root.velocity) < 0.025 || next <= 0px || next >= root.max-off {
+                self.running = false;
+            }
+        }
+    }
+
+    property <length> ax: self.absolute-position.x;
+    property <length> ay: self.absolute-position.y;
+    function report() {
+        T3State.chat-x = root.ax;
+        T3State.chat-y = root.ay;
+        T3State.chat-w = root.width;
+        T3State.chat-h = root.height;
+        T3State.chat-offset = root.offset;
+    }
+    init => { root.report(); }
+    changed ax => { root.report(); }
+    changed ay => { root.report(); }
+    changed width => { root.report(); }
+    changed height => { root.report(); }
+    changed offset => { T3State.chat-offset = root.offset; }
+    changed max-off => {
+        if (root.stick || root.offset > root.max-off) { root.offset = root.max-off; }
+    }
+    changed bottom-serial => {
+        glide.running = false;
+        root.stick = true;
+        root.offset = root.max-off;
+    }
+    Rectangle {
+        visible: !root.direct;
+        y: root.direct ? 0px : -root.offset;
+        width: root.width;
+        height: col.preferred-height;
+        col := VerticalLayout {
+            width: root.width;
+            padding: root.pad;
+            padding-right: root.pad + 6px;
+            spacing: root.gap;
+            alignment: start;
+            @children
+        }
+    }
+    if root.max-off > 0 && !root.direct: Rectangle {
+        x: root.width - 5px;
+        y: (root.height - self.height) * (root.offset / root.max-off);
+        width: 3px;
+        height: max(28px, root.height * root.height / root.content-h);
+        border-radius: 1.5px;
+        background: #ffffff28;
+    }
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.interrupted-glide = glide.running;
+                glide.running = false;
+                root.velocity = 0;
+                root.dragging = false;
+                root.from = root.offset;
+                root.sample-y = self.mouse-y;
+                root.sample-time = animation-tick();
+            } else if e.kind == PointerEventKind.up {
+                if root.dragging {
+                    let now = animation-tick();
+                    root.frame-time = now;
+                    root.velocity = clamp(root.velocity, -3.0, 3.0);
+                    glide.running = now - root.sample-time < 100ms && abs(root.velocity) > 0.08;
+                } else if !root.interrupted-glide {
+                    if T3State.toggle-inline-activity(self.mouse-x, self.mouse-y) {
+                        root.stick = false;
+                    } else {
+                        root.tapped();
+                    }
+                }
+                root.dragging = false;
+            } else if e.kind == PointerEventKind.cancel {
+                root.dragging = false;
+                glide.running = false;
+            }
+        }
+        moved => {
+            if !self.pressed { return; }
+            if !root.dragging && abs(self.mouse-y - self.pressed-y) > 6px {
+                root.dragging = true;
+                root.stick = false;
+            }
+            if root.dragging {
+                let now = animation-tick();
+                let elapsed = (now - root.sample-time) / 1ms;
+                if elapsed > 0 {
+                    let speed = (root.sample-y - self.mouse-y) / 1px / elapsed;
+                    root.velocity = elapsed > 65 ? speed : 0.45 * root.velocity + 0.55 * speed;
+                    root.sample-y = self.mouse-y;
+                    root.sample-time = now;
+                }
+                root.scroll(root.from - (self.mouse-y - self.pressed-y));
+            }
+        }
+        scroll-event(e) => {
+            glide.running = false;
+            root.scroll(root.offset - e.delta-y);
+            accept
+        }
+    }
+}
+
+// ---------------------------------------------------------------- small parts
+
+component Dot inherits Rectangle {
+    in property <string> status;
+    width: 8px;
+    height: 8px;
+    border-radius: self.width / 2;
+    background: T3Colors.status(status);
+}
+
+component RoundButton inherits Rectangle {
+    in property <string> icon;
+    in property <bool> on: false;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    background: ta.pressed || on ? Theme.surface-hi : transparent;
+    Icon {
+        x: 10px;
+        y: 10px;
+        width: 20px;
+        height: 20px;
+        d: root.icon;
+        fill: root.on ? Theme.text : Theme.muted;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+component ProjectRow inherits Rectangle {
+    in property <T3Project> p;
+    in property <bool> on;
+    in property <bool> pressed;
+    height: 54px;
+    border-radius: 12px;
+    background: on ? Theme.surface-hi : (pressed ? Theme.surface : transparent);
+    Icon {
+        x: 14px;
+        y: (parent.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        d: T3Icons.folder;
+        fill: on ? Theme.text : Theme.muted;
+    }
+    Text {
+        x: 46px;
+        y: 8px;
+        width: parent.width - 96px;
+        text: p.title;
+        color: Theme.text;
+        font-size: 14px;
+        font-weight: 600;
+        overflow: elide;
+    }
+    Text {
+        x: 46px;
+        y: 29px;
+        width: parent.width - 96px;
+        text: p.sub;
+        color: Theme.muted;
+        font-size: 12px;
+        overflow: elide;
+    }
+    if p.running > 0: Rectangle {
+        x: parent.width - self.width - 12px;
+        y: (parent.height - self.height) / 2;
+        width: 28px;
+        height: 20px;
+        border-radius: 10px;
+        background: T3Colors.running.with-alpha(0.18);
+        Text {
+            text: p.running;
+            color: T3Colors.running;
+            font-size: 12px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component ThreadRow inherits Rectangle {
+    in property <T3Thread> t;
+    in property <bool> on;
+    in property <bool> pressed;
+    height: 54px;
+    border-radius: 12px;
+    background: on ? Theme.surface-hi : (pressed ? Theme.surface : transparent);
+    Dot {
+        x: 15px;
+        y: 14px;
+        status: t.status;
+    }
+    Text {
+        x: 34px;
+        y: 7px;
+        width: parent.width - 44px;
+        text: t.title;
+        color: on ? Theme.text : #dedee5;
+        font-size: 14px;
+        font-weight: on ? 700 : 500;
+        overflow: elide;
+    }
+    Text {
+        x: 34px;
+        y: 29px;
+        width: parent.width - 44px;
+        text: t.sub;
+        color: Theme.muted;
+        font-size: 12px;
+        overflow: elide;
+    }
+}
+
+// "Add …" row at the end of a list.
+component AddRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> pressed;
+    height: 54px;
+    border-radius: 12px;
+    background: pressed ? Theme.surface : transparent;
+    border-width: 1px;
+    border-color: #ffffff14;
+    Icon {
+        x: 14px;
+        y: (parent.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        d: T3Icons.add;
+        fill: Theme.muted;
+    }
+    Text {
+        x: 46px;
+        text: root.text;
+        color: Theme.muted;
+        font-size: 14px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+}
+
+component EnvRow inherits Rectangle {
+    in property <T3Env> e;
+    in property <bool> pressed;
+    height: 54px;
+    border-radius: 12px;
+    background: e.current ? Theme.surface-hi : (pressed ? Theme.surface : transparent);
+    Icon {
+        x: 14px;
+        y: (parent.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        d: T3Icons.computer;
+        fill: e.current ? Theme.text : Theme.muted;
+    }
+    Text {
+        x: 46px;
+        y: 8px;
+        width: parent.width - 96px;
+        text: e.name;
+        color: Theme.text;
+        font-size: 14px;
+        font-weight: 600;
+        overflow: elide;
+    }
+    Text {
+        x: 46px;
+        y: 29px;
+        width: parent.width - 96px;
+        text: e.sub;
+        color: Theme.muted;
+        font-size: 12px;
+        overflow: elide;
+    }
+    if e.current: Icon {
+        x: parent.width - 34px;
+        y: (parent.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        d: T3Icons.check;
+        fill: Theme.text;
+    }
+    if !e.current: Icon {
+        x: parent.width - 34px;
+        y: (parent.height - self.height) / 2;
+        width: 18px;
+        height: 18px;
+        d: T3Icons.close;
+        fill: Theme.muted.darker(30%);
+    }
+}
+
+component Bubble inherits HorizontalLayout {
+    in property <T3Msg> m;
+    in property <length> avail;
+    alignment: m.user ? end : start;
+    Rectangle {
+        background: m.user ? T3Colors.bubble : transparent;
+        border-radius: 18px;
+        opacity: m.pending ? 0.6 : 1;
+        VerticalLayout {
+            padding-left: m.user ? 16px : 2px;
+            padding-right: m.user ? 16px : 2px;
+            padding-top: m.user ? 10px : 0px;
+            padding-bottom: m.user ? 10px : 0px;
+            if m.has-img: Image {
+                width: m.w;
+                height: m.h;
+                source: m.img;
+            }
+            if !m.has-img: Text {
+                max-width: m.user ? root.avail * 0.78 - 32px : root.avail - 4px;
+                text: m.text;
+                color: m.user ? Theme.text : #dcdce3;
+                font-size: 15px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+component StatusPill inherits Rectangle {
+    in property <string> status;
+    in property <string> text;
+    height: 24px;
+    width: label.preferred-width + 30px;
+    border-radius: 12px;
+    background: T3Colors.status(status).with-alpha(0.16);
+    Dot {
+        x: 10px;
+        y: (parent.height - self.height) / 2;
+        width: 7px;
+        height: 7px;
+        status: root.status;
+    }
+    label := Text {
+        x: 22px;
+        text: root.text;
+        color: T3Colors.status(root.status).brighter(30%);
+        font-size: 12px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+}
+
+// Model chip: shows the model, tap to change it.
+component ModelChip inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 28px;
+    width: min(label.preferred-width + 58px, 360px);
+    border-radius: 14px;
+    background: ta.pressed ? Theme.surface-hi : Theme.surface;
+    Icon {
+        x: 10px;
+        y: 7px;
+        width: 14px;
+        height: 14px;
+        d: T3Icons.spark;
+        fill: Theme.muted;
+    }
+    label := Text {
+        x: 30px;
+        width: parent.width - 48px;
+        text: root.text;
+        color: #dcdce3;
+        font-size: 12px;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Icon {
+        x: parent.width - 20px;
+        y: 8px;
+        width: 12px;
+        height: 12px;
+        d: T3Icons.expand;
+        fill: Theme.muted;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// A one-line text field that the on-screen keyboard types into when focused.
+component Field inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> placeholder;
+    in property <bool> focused;
+    in property <bool> secret: false;
+    callback activate();
+    height: 70px;
+    Text {
+        x: 0;
+        y: 0;
+        text: root.label;
+        color: Theme.muted;
+        font-family: Theme.mono;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 1.2px;
+    }
+    Rectangle {
+        y: 22px;
+        height: 46px;
+        border-radius: 12px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: root.focused ? #ffffff50 : #ffffff10;
+        clip: true;
+        Text {
+            x: 14px;
+            width: parent.width - 28px;
+            text: root.value != "" ? (root.secret && !root.focused ? "••••••" : root.value) + (root.focused ? "│" : "") : root.placeholder;
+            color: root.value != "" ? Theme.text : Theme.muted.darker(20%);
+            font-size: 15px;
+            vertical-alignment: center;
+            horizontal-alignment: root.value != "" && self.preferred-width > self.width ? right : left;
+            overflow: clip;
+        }
+        TouchArea { clicked => { root.activate(); } }
+    }
+}
+
+component PanelHeader inherits Rectangle {
+    in property <string> title;
+    in property <string> sub;
+    callback close();
+    height: 64px;
+    Text {
+        x: 22px;
+        y: sub != "" ? 11px : 0px;
+        height: sub != "" ? self.preferred-height : parent.height;
+        width: parent.width - 90px;
+        text: root.title;
+        color: Theme.text;
+        font-size: 18px;
+        font-weight: 700;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if sub != "": Text {
+        x: 22px;
+        y: 37px;
+        width: parent.width - 90px;
+        text: root.sub;
+        color: Theme.muted;
+        font-size: 12px;
+        overflow: elide;
+    }
+    RoundButton {
+        x: parent.width - self.width - 14px;
+        y: 12px;
+        icon: T3Icons.close;
+        clicked => { root.close(); }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: T3Colors.line;
+    }
+}
+
+component Composer inherits Rectangle {
+    in property <bool> active;
+    property <bool> ready: T3State.draft != "" && !T3State.sending && !T3State.changing-model;
+    property <length> text-w: root.width - 28px - 58px - 36px;
+    property <length> box-h: clamp(txt.preferred-height + 24px, 48px, 126px);
+    height: root.box-h + 16px;
+    background: Theme.bg;
+    Rectangle {
+        x: 14px;
+        y: 8px;
+        width: parent.width - 28px - 58px;
+        height: root.box-h;
+        border-radius: 24px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: root.active && T3State.focus == "draft" ? #ffffff40 : #ffffff0c;
+        clip: true;
+        // Long drafts wrap; when taller than the box, the end stays in view.
+        txt := Text {
+            x: 18px;
+            y: parent.height - 12px - self.height;
+            width: root.text-w;
+            height: self.preferred-height;
+            text: T3State.draft != "" ? T3State.draft + (root.active && T3State.focus == "draft" ? "│" : "")
+                : (T3State.right == "new" ? "What should the agent do?" : "Message the agent…");
+            color: T3State.draft != "" ? Theme.text : Theme.muted;
+            font-size: 15px;
+            wrap: word-wrap;
+        }
+        TouchArea {
+            clicked => {
+                T3State.focus = "draft";
+                T3State.keyboard-open = true;
+            }
+        }
+    }
+    Rectangle {
+        x: parent.width - 14px - self.width;
+        y: parent.height - 8px - self.height;
+        width: 48px;
+        height: 48px;
+        border-radius: 24px;
+        background: root.ready ? (send-ta.pressed ? Theme.text.darker(30%) : Theme.text) : Theme.surface;
+        if !T3State.sending: Icon {
+            x: 14px;
+            width: 22px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            d: T3Icons.send;
+            fill: root.ready ? #000000 : Theme.muted;
+        }
+        if T3State.sending: Text {
+            text: "…";
+            color: Theme.text;
+            font-size: 20px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        send-ta := TouchArea {
+            enabled: root.ready;
+            clicked => { T3State.send(); }
+        }
+    }
+}
+
+component InputPanel inherits Rectangle {
+    background: Theme.bg;
+    property <string> question-page: T3State.input-title + T3State.input-sub;
+    changed question-page => { scroll.content-y = 0px; }
+
+    PanelHeader {
+        x: 0;
+        y: 0;
+        title: T3State.input-title;
+        sub: T3State.input-sub;
+        close => { T3State.close-panel(); }
+    }
+
+    scroll := Flickable {
+        y: 64px;
+        width: parent.width;
+        height: max(0px, footer.y - self.y);
+        content-width: self.width;
+        content-height: max(self.height, form.preferred-height);
+        form := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: scroll.width;
+            height: self.preferred-height;
+            padding: 16px;
+            spacing: 8px;
+            if T3State.input-prompt != "": Text {
+                text: T3State.input-prompt;
+                color: Theme.text;
+                font-size: 17px;
+                wrap: word-wrap;
+            }
+            if T3State.input-reason != "": Text {
+                text: T3State.input-reason;
+                color: Theme.muted;
+                font-size: 14px;
+                wrap: word-wrap;
+            }
+            for option[i] in T3State.input-options: Rectangle {
+                property <bool> selected: option.selected && T3State.input-answer == "";
+                min-height: max(48px, description.preferred-height);
+                border-radius: 10px;
+                background: hit.pressed || self.selected ? Theme.surface-hi : Theme.surface;
+                border-width: self.selected ? 1px : 0px;
+                border-color: #9de7d5;
+                description := VerticalLayout {
+                    padding: 12px;
+                    spacing: 4px;
+                    Text {
+                        text: option.label;
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                    if option.detail != "": Text {
+                        text: option.detail;
+                        color: Theme.muted;
+                        font-size: 14px;
+                        wrap: word-wrap;
+                    }
+                }
+                hit := TouchArea {
+                    enabled: !T3State.input-busy;
+                    clicked => { T3State.choose-input(i); }
+                }
+            }
+        }
+    }
+
+    footer := VerticalLayout {
+        y: parent.height - self.height;
+        width: parent.width;
+        height: self.preferred-height;
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-bottom: 8px;
+        spacing: 6px;
+
+        if T3State.input-error != "": Text {
+            text: T3State.input-error;
+            color: Theme.danger;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+        if T3State.input-busy && T3State.input-approval: Text {
+            text: "Sending response…";
+            color: Theme.muted;
+            font-size: 14px;
+        }
+        if !T3State.input-approval: VerticalLayout {
+            spacing: 6px;
+            if T3State.input-custom: Field {
+                label: T3State.input-options.length > 0 ? "Or type an answer" : "Your answer";
+                value: T3State.input-answer;
+                placeholder: "Type an answer…";
+                focused: T3State.keyboard-open && T3State.focus == "input";
+                activate => {
+                    if !T3State.input-busy {
+                        T3State.focus = "input";
+                        T3State.keyboard-open = true;
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                if T3State.input-previous: Button {
+                    text: "Previous";
+                    enabled: !T3State.input-busy;
+                    clicked => { T3State.step-input(true); }
+                }
+                Button {
+                    text: T3State.input-busy ? "Sending…" : T3State.input-last ? "Send answers" : "Next";
+                    enabled: !T3State.input-busy && (T3State.input-can-skip || T3State.input-answer != "");
+                    tone: #9de7d5;
+                    text-color: #132e2b;
+                    clicked => { T3State.step-input(false); }
+                }
+            }
+        }
+    }
+}
+
+component UsageRing inherits Rectangle {
+    in property <T3UsageWindow> window;
+    in property <color> accent;
+    property <angle> angle: clamp(root.window.remaining, 0, 99.99) * 3.6deg;
+    background: #161c25;
+    border-width: 1px;
+    border-color: #2a3440;
+    border-radius: 16px;
+
+    Text {
+        x: 7px; y: 10px; width: parent.width - 14px;
+        text: root.window.label;
+        color: Theme.text;
+        font-size: 14px;
+        font-weight: 650;
+        overflow: elide;
+        horizontal-alignment: center;
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2; y: 34px;
+        width: 104px; height: 104px;
+        border-radius: 52px;
+        border-width: 8px;
+        border-color: root.window.available && root.window.remaining >= 100 ? root.accent : #313b48;
+        if root.window.available && root.window.remaining > 0 && root.window.remaining < 100: Path {
+            width: 104px; height: 104px;
+            viewbox-width: 104; viewbox-height: 104;
+            stroke: root.accent;
+            stroke-width: 8px;
+            stroke-line-cap: round;
+            MoveTo { x: 52; y: 4; }
+            ArcTo {
+                radius-x: 48; radius-y: 48;
+                x: 52 + 48 * sin(root.angle);
+                y: 52 - 48 * cos(root.angle);
+                sweep: true;
+                large-arc: root.angle > 180deg;
+            }
+        }
+        Text {
+            y: 26px; width: parent.width;
+            text: root.window.available ? floor(root.window.remaining) + "%" : "—";
+            color: root.window.available ? Theme.text : Theme.muted;
+            font-size: 29px;
+            font-weight: 750;
+            horizontal-alignment: center;
+        }
+        Text {
+            y: 62px; width: parent.width;
+            text: root.window.available ? "remaining" : "unavailable";
+            color: Theme.muted;
+            font-size: 10px;
+            horizontal-alignment: center;
+        }
+    }
+    Text {
+        x: 7px; y: 147px; width: parent.width - 14px;
+        text: root.window.resets;
+        color: Theme.muted;
+        font-size: 11px;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+}
+
+// ---------------------------------------------------------------- page
+
+export component T3Page inherits Rectangle {
+    background: Theme.bg;
+    property <length> side: T3State.sidebar-open ? 300px : 56px;
+    property <length> kb-height: T3State.keyboard-open ? 252px : 0px;
+    property <length> body-h: root.height - root.kb-height;
+
+    function type(t: string) {
+        if (T3State.focus == "name") {
+            T3State.f-name += t;
+        } else if (T3State.focus == "pairing-link") {
+            T3State.f-pairing-link += t;
+        } else if (T3State.focus == "path") {
+            T3State.f-path += t;
+        } else if (T3State.focus == "title") {
+            T3State.f-title += t;
+        } else if (T3State.focus == "input") {
+            T3State.input-answer += t;
+        } else {
+            T3State.draft += t;
+        }
+    }
+    function backspace() {
+        if (T3State.focus == "name") {
+            T3State.f-name = T3State.remove-last(T3State.f-name);
+        } else if (T3State.focus == "pairing-link") {
+            T3State.f-pairing-link = T3State.remove-last(T3State.f-pairing-link);
+        } else if (T3State.focus == "path") {
+            T3State.f-path = T3State.remove-last(T3State.f-path);
+        } else if (T3State.focus == "title") {
+            T3State.f-title = T3State.remove-last(T3State.f-title);
+        } else if (T3State.focus == "input") {
+            T3State.input-answer = T3State.remove-last(T3State.input-answer);
+        } else {
+            T3State.draft = T3State.remove-last(T3State.draft);
+        }
+    }
+    function enter() {
+        if (T3State.focus == "name") {
+            T3State.focus = "pairing-link";
+        } else if (T3State.focus == "pairing-link") {
+            T3State.submit-env();
+        } else if (T3State.focus == "path") {
+            T3State.focus = "title";
+        } else if (T3State.focus == "title") {
+            T3State.submit-project();
+        } else if (T3State.focus == "input") {
+            T3State.step-input(false);
+        } else {
+            root.type("\n");
+        }
+    }
+    function edit(f: string) {
+        T3State.focus = f;
+        T3State.keyboard-open = true;
+    }
+
+    // ------------------------------------------------ left column
+    if !T3State.sidebar-open: Rectangle {
+        x: 0; y: 0;
+        width: root.side;
+        height: root.body-h;
+        background: T3Colors.panel;
+
+        RoundButton {
+            x: 8px; y: 12px;
+            icon: T3Icons.sidebar;
+            clicked => { T3State.sidebar-open = true; }
+        }
+        RoundButton {
+            x: 8px; y: 66px;
+            icon: T3Icons.usage;
+            on: T3State.right == "usage";
+            clicked => { T3State.open-usage(); }
+        }
+        RoundButton {
+            x: 8px; y: 120px;
+            icon: T3Icons.refresh;
+            clicked => { T3State.refresh(); }
+        }
+    }
+    Rectangle {
+        x: 0; y: 0;
+        clip: true;
+        visible: T3State.sidebar-open;
+        width: 300px;
+        height: root.body-h;
+        background: T3Colors.panel;
+
+        RoundButton {
+            x: 8px; y: 12px;
+            icon: T3Icons.sidebar;
+            on: true;
+            clicked => { T3State.sidebar-open = false; }
+        }
+        // Title + environment (tap to switch environment).
+        Rectangle {
+            x: 54px;
+            y: 8px;
+            width: parent.width - 54px - 100px;
+            height: 48px;
+            border-radius: 10px;
+            background: env-ta.pressed ? Theme.surface : transparent;
+            Text {
+                x: 4px;
+                y: 4px;
+                text: "T3 Code";
+                color: Theme.text;
+                font-size: 17px;
+                font-weight: 700;
+            }
+            Text {
+                x: 4px;
+                y: 27px;
+                width: parent.width - 24px;
+                text: T3State.host-text;
+                color: T3State.host-error ? Theme.danger : Theme.muted;
+                font-size: 12px;
+                overflow: elide;
+            }
+            Icon {
+                x: min(parent.width - 18px, 4px + env-label.preferred-width + 4px);
+                y: 28px;
+                width: 14px;
+                height: 14px;
+                d: T3Icons.expand;
+                fill: Theme.muted;
+            }
+            env-label := Text {
+                visible: false;
+                text: T3State.host-text;
+                font-size: 12px;
+            }
+            env-ta := TouchArea {
+                clicked => { T3State.left = T3State.left == "envs" ? "threads" : "envs"; }
+            }
+        }
+        RoundButton {
+            x: parent.width - 2 * 44px - 6px;
+            y: 12px;
+            icon: T3Icons.usage;
+            on: T3State.right == "usage";
+            clicked => { T3State.open-usage(); }
+        }
+        RoundButton {
+            x: parent.width - 44px - 6px;
+            y: 12px;
+            icon: T3Icons.refresh;
+            clicked => { T3State.refresh(); }
+        }
+
+        // Project picker + new thread.
+        Rectangle {
+            x: 10px;
+            y: 66px;
+            width: parent.width - 20px - 56px;
+            height: 48px;
+            border-radius: 12px;
+            background: picker-ta.pressed || T3State.left == "projects" ? Theme.surface-hi : Theme.surface;
+            Icon {
+                x: 14px;
+                y: 14px;
+                width: 20px;
+                height: 20px;
+                d: T3Icons.folder;
+                fill: Theme.muted;
+            }
+            Text {
+                x: 44px;
+                width: parent.width - 84px;
+                text: T3State.project-title;
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Icon {
+                x: parent.width - 34px;
+                y: 14px;
+                width: 20px;
+                height: 20px;
+                d: T3Icons.expand;
+                fill: Theme.muted;
+            }
+            picker-ta := TouchArea {
+                clicked => { T3State.left = T3State.left == "projects" ? "threads" : "projects"; }
+            }
+        }
+        Rectangle {
+            x: parent.width - 10px - self.width;
+            y: 66px;
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            background: T3State.right == "new" || new-ta.pressed ? #d0d0d6 : #f2f2f5;
+            Icon {
+                x: 12px;
+                y: 12px;
+                width: 24px;
+                height: 24px;
+                d: T3Icons.add;
+                fill: #000000;
+            }
+            new-ta := TouchArea {
+                enabled: T3State.project-id != "";
+                clicked => { T3State.new-thread(); }
+            }
+        }
+
+        Text {
+            x: 22px;
+            y: 128px;
+            text: T3State.left == "envs" ? "ENVIRONMENTS" : (T3State.left == "projects" ? "PROJECTS" : "THREADS");
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 1.2px;
+        }
+
+        if T3State.left == "threads": Flickable {
+            x: 0;
+            y: 146px;
+            width: parent.width;
+            height: max(0px, parent.height - self.y);
+            content-width: self.width;
+            content-height: thread-rows.preferred-height;
+            thread-rows := VerticalLayout {
+                width: parent.width;
+                height: self.preferred-height;
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-bottom: 8px;
+                spacing: 2px;
+                for t in T3State.threads: Rectangle {
+                    height: t.section ? 31px : 54px;
+                    if t.section: Rectangle {
+                        border-radius: 8px;
+                        background: section-touch.pressed ? Theme.surface-hi : transparent;
+                        Icon {
+                            x: 11px; y: (parent.height - self.height) / 2;
+                            width: 16px; height: 16px;
+                            d: t.collapsed ? T3Icons.forward : T3Icons.expand;
+                            fill: #9de7d5;
+                        }
+                        Text {
+                            x: 34px;
+                            text: t.title;
+                            color: #9de7d5;
+                            font-size: 13px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            x: parent.width - self.width - 14px;
+                            text: t.count;
+                            color: Theme.muted;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                        section-touch := TouchArea { clicked => { T3State.toggle-category(t.title); } }
+                    }
+                    if !t.section: Rectangle {
+                        ThreadRow {
+                            t: t;
+                            on: t.id == T3State.thread-id && T3State.right != "new";
+                            pressed: thread-touch.pressed;
+                        }
+                        thread-touch := TouchArea {
+                            clicked => { T3State.select-thread(t.id); }
+                        }
+                    }
+                }
+            }
+        }
+        if T3State.left == "threads" && T3State.threads.length == 0: Text {
+            x: 22px;
+            y: 160px;
+            text: T3State.threads-loading ? "Loading threads…" : "No threads yet.";
+            color: Theme.muted;
+            font-size: 14px;
+        }
+        if T3State.left == "projects": ListScroll {
+            y: 146px;
+            height: parent.height - 146px;
+            row-h: 54px;
+            count: T3State.projects.length + 1;
+            clicked(i, x) => {
+                if (i < T3State.projects.length) {
+                    T3State.select-project(T3State.projects[i].id);
+                } else {
+                    T3State.open-add-project();
+                }
+            }
+            for p[i] in T3State.projects: ProjectRow {
+                p: p;
+                on: p.id == T3State.project-id;
+                pressed: parent.pressed == i;
+            }
+            AddRow {
+                text: "Add project";
+                pressed: parent.pressed == T3State.projects.length;
+            }
+        }
+        if T3State.left == "envs": ListScroll {
+            y: 146px;
+            height: parent.height - 146px;
+            row-h: 54px;
+            count: T3State.envs.length + 1;
+            clicked(i, x) => {
+                if (i >= T3State.envs.length) {
+                    T3State.open-add-env();
+                } else if (!T3State.envs[i].current && x > self.width - 60px) {
+                    T3State.remove-env(i);
+                } else {
+                    T3State.select-env(i);
+                }
+            }
+            for e[i] in T3State.envs: EnvRow {
+                e: e;
+                pressed: parent.pressed == i;
+            }
+            AddRow {
+                text: "Add environment";
+                pressed: parent.pressed == T3State.envs.length;
+            }
+        }
+    }
+
+    Rectangle {
+        x: root.side;
+        y: 0;
+        width: 1px;
+        height: root.body-h;
+        background: #ffffff0d;
+    }
+
+    // ------------------------------------------------ right side
+    Rectangle {
+        x: root.side + 1px;
+        y: 0;
+        width: root.width - root.side - 1px;
+        height: root.body-h;
+
+        if T3State.right == "": VerticalLayout {
+            alignment: center;
+            spacing: 12px;
+            Icon {
+                width: 44px;
+                height: 44px;
+                x: (parent.width - self.width) / 2;
+                d: T3Icons.chat;
+                fill: Theme.surface-hi;
+            }
+            Text {
+                text: T3State.error-detail != "" ? "Can't reach " + T3State.env-name : "Pick a thread, or start a new one.";
+                color: Theme.muted;
+                font-size: 16px;
+                horizontal-alignment: center;
+            }
+            if T3State.error-detail != "": HorizontalLayout {
+                padding-left: 40px;
+                padding-right: 40px;
+                Text {
+                    text: T3State.error-detail;
+                    color: Theme.danger;
+                    font-size: 15px;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        // Thread or new thread.
+        if T3State.right == "thread" || T3State.right == "new": Rectangle {
+            property <bool> new: T3State.right == "new";
+            property <length> request-height: !new && (T3State.input-available || T3State.status == "waiting") ? 52px : 0px;
+            Text {
+                x: 22px;
+                y: 9px;
+                width: parent.width - 44px - (new ? 0px : 130px);
+                text: new ? "New thread in " + T3State.project-title : T3State.title;
+                color: Theme.text;
+                font-size: 17px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            ModelChip {
+                x: 20px;
+                y: 34px;
+                text: new ? T3State.new-model-label : T3State.model-label;
+                clicked => { T3State.open-models(); }
+            }
+            if !new && T3State.status != "": StatusPill {
+                x: parent.width - self.width - 18px;
+                y: 11px;
+                status: T3State.status;
+                text: T3State.status-text;
+            }
+            Rectangle {
+                y: 71px;
+                height: 1px;
+                background: T3Colors.line;
+            }
+
+            ChatScroll {
+                y: 72px;
+                height: max(0px, parent.height - 72px - composer.height - request-height - (T3State.notice != "" ? 40px : 0px));
+                bottom-serial: T3State.scroll-serial;
+                direct: T3State.direct;
+                direct-h: T3State.direct-h;
+                tapped => { T3State.keyboard-open = false; }
+                for m in T3State.messages: Bubble {
+                    m: m;
+                    avail: parent.width - 46px;
+                }
+                if new && T3State.messages.length == 0: Text {
+                    text: "Pick a model above, then describe the task. The agent runs in " + T3State.project-title + " on " + T3State.env-name + ".";
+                    color: Theme.muted;
+                    font-size: 14px;
+                    wrap: word-wrap;
+                }
+                if !new && T3State.messages.length == 0: Text {
+                    text: T3State.messages-loading ? "Loading…" : "No messages.";
+                    color: Theme.muted;
+                    font-size: 14px;
+                }
+                if !new && T3State.status == "running": HorizontalLayout {
+                    alignment: start;
+                    StatusPill {
+                        status: "running";
+                        text: "Agent is working…";
+                    }
+                }
+            }
+
+            if T3State.notice != "": Rectangle {
+                x: 14px;
+                y: parent.height - composer.height - request-height - self.height - 6px;
+                width: parent.width - 28px;
+                height: 34px;
+                border-radius: 10px;
+                background: #2a1a1c;
+                Text {
+                    x: 14px;
+                    width: parent.width - 28px;
+                    text: T3State.notice;
+                    color: #ffb4b6;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            if !new && T3State.input-available: Button {
+                x: 14px;
+                y: composer.y - 48px;
+                width: parent.width - 28px;
+                height: 44px;
+                text: T3State.input-busy ? "Sending response…" : "Review request";
+                tone: #9de7d5;
+                text-color: #132e2b;
+                enabled: !T3State.input-busy;
+                clicked => { T3State.open-input(); }
+            }
+            if !new && !T3State.input-available && T3State.status == "waiting": Text {
+                x: 14px;
+                y: composer.y - request-height;
+                width: parent.width - 28px;
+                height: request-height;
+                text: T3State.messages-loading ? "Loading request…" : "Open this request in T3 Code on the PC.";
+                color: T3Colors.waiting;
+                font-size: 14px;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            composer := Composer {
+                y: parent.height - self.height;
+                active: T3State.keyboard-open;
+            }
+        }
+
+        if T3State.right == "input": InputPanel {}
+
+        // Model picker.
+        if T3State.right == "models" || T3State.right == "reasoning": Rectangle {
+            background: Theme.bg;
+            PanelHeader {
+                y: 0;
+                title: T3State.choices-title;
+                sub: T3State.choices-note;
+                close => { T3State.close-panel(); }
+            }
+            ListScroll {
+                y: 64px;
+                height: parent.height - 64px;
+                pad: 12px;
+                row-h: 46px;
+                count: T3State.choices.length;
+                clicked(i, x) => { T3State.choose(i); }
+                for c[i] in T3State.choices: Rectangle {
+                    height: 46px;
+                    border-radius: 10px;
+                    background: !c.heading && (c.on || parent.pressed == i) ? Theme.surface-hi : transparent;
+                    if c.heading && c.logo.width > 0: Image {
+                        x: 12px;
+                        y: (parent.height - self.height) / 2;
+                        width: 23px; height: 23px;
+                        source: c.logo;
+                        image-fit: contain;
+                    }
+                    Text {
+                        x: c.heading && c.logo.width > 0 ? 44px : 18px;
+                        width: parent.width - self.x - 70px;
+                        y: (parent.height - self.height) / 2;
+                        text: c.heading ? c.label.to-uppercase() : c.label;
+                        color: c.heading ? Theme.muted : Theme.text;
+                        font-family: c.heading ? Theme.mono : "Noto Sans";
+                        font-size: c.heading ? 11px : 15px;
+                        font-weight: c.heading ? 700 : (c.on ? 700 : 500);
+                        letter-spacing: c.heading ? 1px : 0px;
+                        overflow: elide;
+                    }
+                    if c.next: Icon {
+                        x: parent.width - 30px;
+                        y: 14px;
+                        width: 18px; height: 18px;
+                        d: T3Icons.forward;
+                        fill: Theme.muted;
+                    }
+                    if c.on: Icon {
+                        x: parent.width - (c.next ? 62px : 36px);
+                        y: 13px;
+                        width: 20px;
+                        height: 20px;
+                        d: T3Icons.check;
+                        fill: Theme.text;
+                    }
+                }
+            }
+        }
+
+        if T3State.right == "usage": Rectangle {
+            background: Theme.bg;
+            PanelHeader {
+                y: 0;
+                title: "Usage limits";
+                sub: T3State.usage-note != "" ? T3State.usage-note : T3State.env-name;
+                close => { T3State.close-panel(); }
+            }
+            ListScroll {
+                y: 65px;
+                height: parent.height - self.y;
+                pad: 18px;
+                gap: 14px;
+                row-h: 218px;
+                count: T3State.usage-accounts.length;
+                for account in T3State.usage-accounts: Rectangle {
+                    height: 218px;
+                    border-radius: 17px;
+                    background: #10151c;
+                    border-width: 1px;
+                    border-color: #25313e;
+                    if account.logo.width > 0: Image {
+                        x: 13px; y: 9px;
+                        width: 23px; height: 23px;
+                        image-fit: contain;
+                        source: account.logo;
+                    }
+                    Text {
+                        x: account.logo.width > 0 ? 45px : 14px;
+                        y: 9px;
+                        width: parent.width - self.x - 12px;
+                        text: account.label + (account.stale ? " · Last reported" : "");
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        x: 10px; y: 39px;
+                        width: parent.width - 20px;
+                        height: 169px;
+                        spacing: 10px;
+                        UsageRing { window: account.session; accent: #76e7ca; }
+                        UsageRing { window: account.weekly; accent: #a8a1ff; }
+                    }
+                }
+            }
+        }
+
+        // Add environment.
+        if T3State.right == "add-env": Rectangle {
+            background: Theme.bg;
+            PanelHeader {
+                y: 0;
+                title: "Add environment";
+                sub: "Pair with a computer running T3 Code";
+                close => { T3State.close-panel(); }
+            }
+            VerticalLayout {
+                x: 22px;
+                y: 80px;
+                width: parent.width - 44px;
+                spacing: 12px;
+                alignment: start;
+                Field {
+                    label: "NAME";
+                    value: T3State.f-name;
+                    placeholder: "VPS";
+                    focused: T3State.keyboard-open && T3State.focus == "name";
+                    activate => { root.edit("name"); }
+                }
+                Field {
+                    label: "PAIRING URL";
+                    secret: true;
+                    value: T3State.f-pairing-link;
+                    placeholder: "https://your-host/pair#token=…";
+                    focused: T3State.keyboard-open && T3State.focus == "pairing-link";
+                    activate => { root.edit("pairing-link"); }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: T3State.form-busy ? "Connecting…" : "Connect";
+                        tone: T3State.form-busy ? Theme.surface : #f2f2f5;
+                        text-color: T3State.form-busy ? Theme.muted : #000000;
+                        clicked => {
+                            if (!T3State.form-busy) { T3State.submit-env(); }
+                        }
+                    }
+                }
+                if T3State.form-status != "": Text {
+                    text: T3State.form-status;
+                    color: T3State.form-error ? #ffb4b6 : Theme.muted;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+                if !T3State.keyboard-open: Text {
+                    text: "On the T3 computer, create a pairing link in Settings → Sharing & access, or run t3 pair. Enter the Pairing URL here.";
+                    color: Theme.muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+
+            }
+        }
+
+        // Add project.
+        if T3State.right == "add-project": Rectangle {
+            background: Theme.bg;
+            PanelHeader {
+                y: 0;
+                title: "Add project";
+                sub: "A folder on " + T3State.env-name;
+                close => { T3State.close-panel(); }
+            }
+            VerticalLayout {
+                x: 22px;
+                y: 80px;
+                width: parent.width - 44px;
+                spacing: 12px;
+                alignment: start;
+                Field {
+                    label: "FOLDER";
+                    value: T3State.f-path;
+                    placeholder: "~/projects/my-app";
+                    focused: T3State.keyboard-open && T3State.focus == "path";
+                    activate => { root.edit("path"); }
+                }
+                Field {
+                    label: "NAME (OPTIONAL)";
+                    value: T3State.f-title;
+                    placeholder: "Folder name";
+                    focused: T3State.keyboard-open && T3State.focus == "title";
+                    activate => { root.edit("title"); }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: T3State.form-busy ? "Adding…" : "Add project";
+                        tone: T3State.form-busy ? Theme.surface : #f2f2f5;
+                        text-color: T3State.form-busy ? Theme.muted : #000000;
+                        clicked => {
+                            if (!T3State.form-busy) { T3State.submit-project(); }
+                        }
+                    }
+                }
+                if T3State.form-status != "": Text {
+                    text: T3State.form-status;
+                    color: T3State.form-error ? #ffb4b6 : Theme.muted;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    if T3State.keyboard-open: T3Keyboard {
+        y: root.height - self.height;
+        width: root.width;
+        height: root.kb-height;
+        return-label: T3State.focus == "draft" ? "Return"
+            : T3State.focus == "input" ? (T3State.input-last ? "Send" : "Next")
+            : T3State.focus == "pairing-link" ? "Connect"
+            : T3State.focus == "title" ? "Add" : "Next";
+        character(text) => { root.type(text); }
+        enter => { root.enter(); }
+        backspace => { root.backspace(); }
+        hide => { T3State.keyboard-open = false; }
+    }
+}

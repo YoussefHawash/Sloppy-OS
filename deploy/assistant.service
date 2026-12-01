@@ -1,0 +1,48 @@
+[Unit]
+Description=Assistant (tablet shell: Spotify, terminal, settings)
+Wants=network-online.target
+After=network-online.target systemd-user-sessions.service
+# The assistant owns the screen, touchscreen, power key and tty1. It starts after
+# the console services and then stops them (ExecStartPre). Its Terminal module
+# replaces the console. To get the old console back:
+#   sudo systemctl stop assistant
+#   sudo systemctl start getty@tty1 gtaxllte-console-keyboard gtaxllte-touchscroll gtaxllte-powerkey
+After=getty@tty1.service gtaxllte-console-keyboard.service gtaxllte-touchscroll.service gtaxllte-autorotate.service gtaxllte-powerkey.service
+
+[Service]
+User=theta
+Group=theta
+SupplementaryGroups=video input tty
+Environment=HOME=/home/theta
+Environment=SHELL=/bin/bash
+# DECK_ROTATION uses fbcon numbering: 0 portrait, 1 landscape (Home right),
+# 2 portrait upside down, 3 landscape (Home left).
+# It is the start-up rotation: in landscape the app then follows the
+# accelerometer between 1 and 3 (Home right/left). DECK_AUTOROTATE=0 pins it.
+Environment=DECK_ROTATION=1
+WorkingDirectory=/home/theta
+# "+" runs as root. --no-block avoids a deadlock with the After= ordering above,
+# and HUP is ignored because stopping the tty1 login hangs up the shared tty.
+# Stopped: on-screen keyboard (+ its repainting guard), swipe-to-scroll and
+# autorotate (they use the screen/touchscreen), the power-key handler (it would
+# bring the keyboard back) and the tty1 login.
+ExecStartPre=+/bin/sh -c 'trap "" HUP; exec /bin/systemctl --no-block stop gtaxllte-autorotate.service gtaxllte-console-keyboard.service gtaxllte-keyboard-guard.service gtaxllte-touchscroll.service gtaxllte-powerkey.service getty@tty1.service'
+# The app sets the CPU speed (full while the screen is on, low while it is off)
+# through the e7870-cpufreq module's parameter; "-" ignores a missing module.
+ExecStartPre=-+/bin/chgrp theta /sys/module/e7870_cpufreq/parameters/khz
+ExecStart=/usr/local/bin/assistant
+Restart=always
+RestartSec=3
+# Owning tty1 lets the app switch it to graphics mode so the text console
+# stops drawing over the UI.
+TTYPath=/dev/tty1
+StandardInput=tty-force
+StandardOutput=journal
+StandardError=journal
+# No TTYReset/TTYVHangup: with them systemd (257) takes a lock on /dev/console when
+# the service stops, and the USB-serial login (serial-getty@ttyGS0) holds that lock,
+# so stopping/restarting the app hung systemd itself and froze the screen (2026-11-29).
+# The app sets tty1's mode itself on every start.
+
+[Install]
+WantedBy=multi-user.target

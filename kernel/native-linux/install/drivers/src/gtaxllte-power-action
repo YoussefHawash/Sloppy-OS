@@ -1,0 +1,30 @@
+#!/bin/sh
+# Power button actions: "short" toggles the screen, "long" shuts down.
+set -u
+state=/run/gtaxllte-screen
+bl=/sys/class/backlight/panel/brightness
+mkdir -p "$state"
+case "${1:-}" in
+short)
+    if [ -e "$state/off" ]; then
+        level=$(cat "$state/brightness" 2>/dev/null)
+        [ -n "$level" ] && [ "$level" -gt 0 ] 2>/dev/null || level=160
+        echo "$level" > "$bl"
+        rm -f "$state/off"
+        systemctl start gtaxllte-console-keyboard.service gtaxllte-touchscroll.service
+    else
+        cat "$bl" > "$state/brightness" 2>/dev/null
+        touch "$state/off"
+        # Stop touch input first so taps on the dark screen cannot type.
+        systemctl stop gtaxllte-touchscroll.service gtaxllte-console-keyboard.service
+        echo 0 > "$bl"
+    fi
+    ;;
+long)
+    systemctl poweroff
+    ;;
+*)
+    echo "usage: $0 short|long" >&2
+    exit 2
+    ;;
+esac

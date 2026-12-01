@@ -1,0 +1,330 @@
+import { Theme, Icons, Icon, Button } from "theme.slint";
+
+// n: text without shift, s: with shift, sp: special key name (empty for text keys),
+// w: relative width in the row.
+export struct Key {
+    n: string,
+    s: string,
+    sp: string,
+    w: float,
+}
+
+export global TermState {
+    // Rendered terminal, one image per row, each exactly the area's width and
+    // `row-height` tall in physical pixels (so only changed rows get repainted).
+    in property <[image]> rows;
+    in property <length> row-height;
+    in property <bool> exited: false;
+    in-out property <bool> keyboard-visible: true;
+    in property <int> scrollback: 0;
+    // text, special key name, ctrl, alt
+    callback key(string, string, bool, bool);
+    // terminal area size in logical pixels
+    callback resized(length, length);
+    callback scroll(int);
+    callback restart();
+}
+
+component KeyCap inherits Rectangle {
+    in property <Key> key;
+    in property <bool> shift;
+    in property <bool> lit;
+    callback pressed();
+    property <bool> repeats: key.sp == "bksp" || key.sp == "left" || key.sp == "right" || key.sp == "up" || key.sp == "down" || key.sp == "del";
+    property <int> ticks: 0;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: lit ? Theme.accent.with-alpha(0.7) : (ta.pressed ? Theme.accent.with-alpha(0.5) : Theme.line);
+    background: ta.pressed ? Theme.accent.with-alpha(0.28) : (lit ? Theme.accent.with-alpha(0.18) : (key.sp != "" ? Theme.surface : Theme.surface-hi));
+    Text {
+        text: shift ? key.s : key.n;
+        color: lit ? Theme.accent : (key.sp != "" ? Theme.muted : Theme.text);
+        // Symbol keys (⌫ ⌨ arrows) in Noto: DejaVu Mono draws them tiny.
+        font-family: key.sp != "" && key.n.character-count == 1 ? "Noto Sans" : Theme.mono;
+        // Word keys (Esc, Ctrl…) small; letters and symbol keys (⌫ ↑ ⌨) large.
+        font-size: key.n.character-count > 1 ? 13px : 18px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.ticks = 0;
+                root.pressed();
+            }
+        }
+    }
+    // Hold to repeat (backspace, arrows) after ~0.45 s.
+    Timer {
+        interval: 75ms;
+        running: ta.pressed && root.repeats;
+        triggered => {
+            root.ticks += 1;
+            if (root.ticks > 6) {
+                root.pressed();
+            }
+        }
+    }
+}
+
+export component Keyboard inherits Rectangle {
+    callback key(string, string, bool, bool);
+    callback hide();
+    in property <bool> text-entry: false;
+    // Text entry only: also show the ⌨ key, so the keyboard can be put away.
+    in property <bool> can-hide: false;
+    in-out property <bool> shift: false;
+    in-out property <bool> caps: false;
+    in-out property <bool> ctrl: false;
+    in-out property <bool> alt: false;
+    background: Theme.panel;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.line-hi;
+    }
+
+    // One-tap symbols (no Shift needed), shown above the main rows.
+    property <[Key]> symbols: [
+        { n: "|", s: "|", w: 1 }, { n: "&", s: "&", w: 1 }, { n: "*", s: "*", w: 1 }, { n: "~", s: "~", w: 1 }, { n: "$", s: "$", w: 1 }, { n: ">", s: ">", w: 1 }, { n: "<", s: "<", w: 1 }, { n: "\"", s: "\"", w: 1 }, { n: ":", s: ":", w: 1 }, { n: "_", s: "_", w: 1 }, { n: "-", s: "-", w: 1 }, { n: "/", s: "/", w: 1 }, { n: "(", s: "(", w: 1 }, { n: ")", s: ")", w: 1 }, { n: "{", s: "{", w: 1 }, { n: "}", s: "}", w: 1 }, { n: "[", s: "[", w: 1 }, { n: "]", s: "]", w: 1 }, { n: "!", s: "!", w: 1 }, { n: "?", s: "?", w: 1 }, { n: "#", s: "#", w: 1 }, { n: "@", s: "@", w: 1 }, { n: "%", s: "%", w: 1 }, { n: "^", s: "^", w: 1 }, { n: "+", s: "+", w: 1 }, { n: "=", s: "=", w: 1 },
+    ];
+
+    property <[[Key]]> rows: [
+        [
+            { n: "Esc", s: "Esc", sp: "esc", w: 1.2 },
+            { n: "`", s: "~", w: 1 }, { n: "1", s: "!", w: 1 }, { n: "2", s: "@", w: 1 }, { n: "3", s: "#", w: 1 },
+            { n: "4", s: "$", w: 1 }, { n: "5", s: "%", w: 1 }, { n: "6", s: "^", w: 1 }, { n: "7", s: "&", w: 1 },
+            { n: "8", s: "*", w: 1 }, { n: "9", s: "(", w: 1 }, { n: "0", s: ")", w: 1 }, { n: "-", s: "_", w: 1 },
+            { n: "=", s: "+", w: 1 },
+            { n: "⌫", s: "⌫", sp: "bksp", w: 1.6 },
+        ],
+        [
+            { n: "Tab", s: "Tab", sp: "tab", w: 1.5 },
+            { n: "q", s: "Q", w: 1 }, { n: "w", s: "W", w: 1 }, { n: "e", s: "E", w: 1 }, { n: "r", s: "R", w: 1 },
+            { n: "t", s: "T", w: 1 }, { n: "y", s: "Y", w: 1 }, { n: "u", s: "U", w: 1 }, { n: "i", s: "I", w: 1 },
+            { n: "o", s: "O", w: 1 }, { n: "p", s: "P", w: 1 }, { n: "[", s: "{", w: 1 }, { n: "]", s: "}", w: 1 },
+            { n: "\\", s: "|", w: 1.3 },
+        ],
+        [
+            { n: "Ctrl", s: "Ctrl", sp: "ctrl", w: 1.8 },
+            { n: "a", s: "A", w: 1 }, { n: "s", s: "S", w: 1 }, { n: "d", s: "D", w: 1 }, { n: "f", s: "F", w: 1 },
+            { n: "g", s: "G", w: 1 }, { n: "h", s: "H", w: 1 }, { n: "j", s: "J", w: 1 }, { n: "k", s: "K", w: 1 },
+            { n: "l", s: "L", w: 1 }, { n: ";", s: ":", w: 1 }, { n: "'", s: "\"", w: 1 },
+            { n: "Enter", s: "Enter", sp: "enter", w: 2.0 },
+        ],
+        [
+            { n: "Shift", s: "Shift", sp: "shift", w: 2.2 },
+            { n: "z", s: "Z", w: 1 }, { n: "x", s: "X", w: 1 }, { n: "c", s: "C", w: 1 }, { n: "v", s: "V", w: 1 },
+            { n: "b", s: "B", w: 1 }, { n: "n", s: "N", w: 1 }, { n: "m", s: "M", w: 1 }, { n: ",", s: "<", w: 1 },
+            { n: ".", s: ">", w: 1 }, { n: "/", s: "?", w: 1 },
+            { n: "↑", s: "↑", sp: "up", w: 1 },
+            { n: "Del", s: "Del", sp: "del", w: 1.2 },
+        ],
+        [
+            { n: "⌨", s: "⌨", sp: "hide", w: 1.3 },
+            { n: "Alt", s: "Alt", sp: "alt", w: 1.2 },
+            { n: "Home", s: "Home", sp: "home", w: 1.2 },
+            { n: "End", s: "End", sp: "end", w: 1.2 },
+            { n: " ", s: " ", sp: "space", w: 5.5 },
+            { n: "PgUp", s: "PgUp", sp: "pgup", w: 1.2 },
+            { n: "PgDn", s: "PgDn", sp: "pgdn", w: 1.2 },
+            { n: "←", s: "←", sp: "left", w: 1 },
+            { n: "↓", s: "↓", sp: "down", w: 1 },
+            { n: "→", s: "→", sp: "right", w: 1 },
+        ],
+    ];
+
+    function press(k: Key) {
+        if (k.sp == "shift") {
+            // Tap: shift for one key. Tap again while lit: caps lock. Third tap: off.
+            if (root.caps) {
+                root.caps = false;
+                root.shift = false;
+            } else if (root.shift) {
+                root.caps = true;
+            } else {
+                root.shift = true;
+            }
+            return;
+        }
+        if (k.sp == "ctrl") {
+            root.ctrl = !root.ctrl;
+            return;
+        }
+        if (k.sp == "alt") {
+            root.alt = !root.alt;
+            return;
+        }
+        if (k.sp == "hide") {
+            root.hide();
+            return;
+        }
+        root.key(root.shift ? k.s : k.n, k.sp == "space" ? "" : k.sp, root.ctrl, root.alt);
+        root.ctrl = false;
+        root.alt = false;
+        if (!root.caps) {
+            root.shift = false;
+        }
+    }
+
+    VerticalLayout {
+        padding: 6px;
+        spacing: 6px;
+        HorizontalLayout {
+            height: 34px;
+            spacing: 4px;
+            for k in root.symbols: KeyCap {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                preferred-width: 0px;
+                key: k;
+                shift: false;
+                lit: false;
+                pressed => { root.press(k); }
+            }
+        }
+        for row in root.rows: HorizontalLayout {
+            spacing: 6px;
+            for k in row: KeyCap {
+                // In text entry the other special keys are hidden and take no room.
+                property <bool> shown: !root.text-entry || k.sp == "" || k.sp == "shift" || k.sp == "bksp" || k.sp == "enter" || k.sp == "space" || (k.sp == "hide" && root.can-hide);
+                visible: self.shown;
+                horizontal-stretch: self.shown ? k.w : 0;
+                max-width: self.shown ? 100000px : 0px;
+                min-width: 0px;
+                preferred-width: 0px;
+                key: k;
+                shift: root.shift;
+                lit: (k.sp == "shift" && root.shift) || (k.sp == "ctrl" && root.ctrl) || (k.sp == "alt" && root.alt);
+                pressed => { root.press(k); }
+            }
+        }
+    }
+}
+
+export component TerminalPage inherits Rectangle {
+    background: Theme.bg;
+    property <length> kb-h: 300px;
+
+    term := Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height - (TermState.keyboard-visible ? kb-h : 0px);
+        clip: true;
+        // Same as BG in src/modules/terminal/mod.rs.
+        background: #080b0f;
+        changed height => { TermState.resized(self.width, self.height); }
+        changed width => { TermState.resized(self.width, self.height); }
+        init => { TermState.resized(self.width, self.height); }
+
+        // Rendered by Rust at exactly the area's physical size, so no scaling happens.
+        for row[i] in TermState.rows: Image {
+            x: 0;
+            y: i * TermState.row-height;
+            width: parent.width;
+            height: TermState.row-height;
+            source: row;
+        }
+
+        // Swipe to scroll back; tap to bring the keyboard back.
+        property <length> drag-start;
+        property <int> drag-lines: 0;
+        TouchArea {
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) {
+                    parent.drag-start = self.mouse-y;
+                    parent.drag-lines = 0;
+                }
+            }
+            moved => {
+                let lines = round((self.mouse-y - parent.drag-start) / 16px);
+                if (lines != parent.drag-lines) {
+                    TermState.scroll(lines - parent.drag-lines);
+                    parent.drag-lines = lines;
+                }
+            }
+            clicked => {
+                if (!TermState.keyboard-visible) {
+                    TermState.keyboard-visible = true;
+                }
+            }
+        }
+
+        if TermState.scrollback > 0: Rectangle {
+            x: parent.width - self.width - 12px;
+            y: 10px;
+            width: 150px;
+            height: 32px;
+            border-radius: 16px;
+            border-width: 1px;
+            border-color: Theme.accent.with-alpha(0.5);
+            background: #0e141bf0;
+            Text {
+                text: "↑ " + TermState.scrollback + " lines";
+                color: Theme.accent;
+                font-family: Theme.mono;
+                font-size: 12px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea { clicked => { TermState.scroll(-1000000); } }
+        }
+
+        if TermState.exited: Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 300px;
+            height: 120px;
+            border-radius: 16px;
+            border-width: 1px;
+            border-color: Theme.line-hi;
+            background: Theme.surface;
+            Text {
+                y: 18px;
+                width: parent.width;
+                text: "[process exited]";
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 15px;
+                horizontal-alignment: center;
+            }
+            Button {
+                x: 50px;
+                y: 56px;
+                width: 200px;
+                text: "Start a new shell";
+                icon-only: true;
+                icon: Icons.restart;
+                clicked => { TermState.restart(); }
+            }
+        }
+    }
+
+    if !TermState.keyboard-visible: Rectangle {
+        x: root.width - self.width - 14px;
+        y: root.height - self.height - 14px;
+        width: 64px;
+        height: 64px;
+        border-radius: 32px;
+        border-width: 1px;
+        border-color: Theme.accent.with-alpha(0.5);
+        background: kb-ta.pressed ? Theme.surface-hi : Theme.surface;
+        Icon {
+            d: Icons.keyboard;
+            width: 30px;
+            height: 30px;
+            fill: Theme.accent;
+        }
+        kb-ta := TouchArea { clicked => { TermState.keyboard-visible = true; } }
+    }
+
+    if TermState.keyboard-visible: Keyboard {
+        x: 0;
+        y: root.height - kb-h;
+        width: root.width;
+        height: kb-h;
+        key(text, special, ctrl, alt) => { TermState.key(text, special, ctrl, alt); }
+        hide => { TermState.keyboard-visible = false; }
+    }
+}

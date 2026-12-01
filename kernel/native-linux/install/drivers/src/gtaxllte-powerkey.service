@@ -1,0 +1,11 @@
+[Unit]
+Description=SM-T585 power button: short press screen off/on, hold to shut down
+After=systemd-udevd.service systemd-logind.service
+
+[Service]
+ExecStart=/usr/libexec/gtaxllte-powerkey-start
+Restart=always
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

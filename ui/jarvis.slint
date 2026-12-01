@@ -1,0 +1,193 @@
+import { Theme, Icons, Icon, Panel, Button, Caption, SectionHeader, Led } from "theme.slint";
+
+export enum JarvisPhase { Ready, Starting, Listening, Recognizing, Stopping }
+
+export global JarvisState {
+    in property <JarvisPhase> phase: JarvisPhase.Ready;
+    in property <string> microphone;
+    in property <string> transcript;
+    in property <string> response;
+    in property <string> countdown: "00:00";
+    in property <bool> timer-running;
+    in-out property <bool> timer-done;
+    in property <string> notes;
+    in property <bool> notes-loading;
+    in-out property <bool> notes-open;
+
+    callback mic();
+    callback quick-action(string);
+    callback finished(bool, string);
+}
+
+export component JarvisPage inherits Rectangle {
+    in property <float> brightness;
+    background: Theme.bg;
+
+    VerticalLayout {
+        padding: 28px;
+        spacing: 20px;
+
+        Text {
+            text: "Jarvis";
+            color: Theme.text;
+            font-size: 32px;
+            font-weight: 700;
+        }
+
+        HorizontalLayout {
+            spacing: 16px;
+            vertical-stretch: 1;
+
+            Panel {
+                preferred-width: 370px;
+                horizontal-stretch: 1;
+
+                if !JarvisState.notes-open: VerticalLayout {
+                    padding: 24px;
+                    spacing: 12px;
+                    alignment: center;
+
+                    Rectangle {
+                        height: 156px;
+                        mic := Rectangle {
+                            x: (parent.width - self.width) / 2;
+                            width: 156px;
+                            height: 156px;
+                            border-radius: 78px;
+                            border-width: 1px;
+                            border-color: JarvisState.phase == JarvisPhase.Listening ? Theme.danger : Theme.accent.with-alpha(0.65);
+                            background: mic-touch.pressed ? Theme.surface-hi : Theme.accent.with-alpha(0.08);
+                            accessible-role: button;
+                            accessible-label: JarvisState.phase == JarvisPhase.Ready ? "Start voice command" : "Cancel voice command";
+
+                            Rectangle {
+                                width: 126px;
+                                height: 126px;
+                                border-radius: 63px;
+                                border-width: 1px;
+                                border-color: mic.border-color.with-alpha(0.35);
+                            }
+
+                            Icon {
+                                d: JarvisState.phase == JarvisPhase.Ready ? JarvisState.microphone : Icons.close;
+                                width: 54px;
+                                height: 54px;
+                                fill: JarvisState.phase == JarvisPhase.Listening ? Theme.danger : Theme.accent;
+                            }
+
+                            mic-touch := TouchArea {
+                                enabled: JarvisState.phase != JarvisPhase.Stopping;
+                                clicked => { JarvisState.mic(); }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: center;
+                        if JarvisState.phase == JarvisPhase.Listening: Led { tone: Theme.danger; }
+                        Text {
+                            text: JarvisState.phase == JarvisPhase.Ready ? "Tap to speak"
+                                : JarvisState.phase == JarvisPhase.Starting ? "Starting microphone…"
+                                : JarvisState.phase == JarvisPhase.Listening ? "Listening…"
+                                : JarvisState.phase == JarvisPhase.Recognizing ? "Recognizing…"
+                                : "Stopping…";
+                            color: Theme.text;
+                            font-weight: 700;
+                            font-size: 20px;
+                        }
+                    }
+                    Text {
+                        text: JarvisState.transcript == "" ? "“Set a timer for ten minutes”" : "“" + JarvisState.transcript + "”";
+                        color: Theme.muted;
+                        font-size: 15px;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                        height: 44px;
+                    }
+                    Text {
+                        text: JarvisState.response;
+                        color: Theme.text;
+                        font-size: 15px;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                        height: 56px;
+                    }
+                }
+
+                if JarvisState.notes-open: VerticalLayout {
+                    padding: 24px;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        Text { text: "Your notes"; color: Theme.text; font-size: 22px; vertical-alignment: center; horizontal-stretch: 1; }
+                        Button { text: "Close notes"; clicked => { JarvisState.notes-open = false; } }
+                    }
+                    notes-scroll := Flickable {
+                        vertical-stretch: 1;
+                        content-width: self.width;
+                        content-height: max(self.height, note-text.preferred-height);
+                        note-text := Text {
+                            x: 0;
+                            y: 0;
+                            width: notes-scroll.width;
+                            height: self.preferred-height;
+                            text: JarvisState.notes;
+                            color: Theme.text;
+                            font-size: 16px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+
+            Panel {
+                preferred-width: 440px;
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 12px;
+                    SectionHeader { text: "Timer"; }
+                    Text {
+                        text: JarvisState.countdown;
+                        color: JarvisState.timer-running ? Theme.accent : Theme.text;
+                        font-size: 44px;
+                        font-family: Theme.mono;
+                        vertical-alignment: center;
+                    }
+                    if !JarvisState.timer-running: HorizontalLayout {
+                        spacing: 8px;
+                        for duration in [1, 5, 10]: Button {
+                            text: duration + " min";
+                            clicked => { JarvisState.quick-action("set timer for " + duration + " minutes"); }
+                        }
+                    }
+                    if JarvisState.timer-running: Button {
+                        text: "Cancel timer";
+                        clicked => { JarvisState.quick-action("cancel timer"); }
+                    }
+                    SectionHeader { text: "Quick controls"; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Button { text: "Dim"; clicked => { JarvisState.quick-action("dim the screen"); } }
+                        Caption {
+                            width: 58px;
+                            color: Theme.text;
+                            text: round(root.brightness * 100) + "%";
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        Button { text: "Brighten"; clicked => { JarvisState.quick-action("brighten the screen"); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Button { text: "Notes"; clicked => { JarvisState.quick-action("open my notes"); } }
+                        Button { text: "Settings"; clicked => { JarvisState.quick-action("open settings"); } }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+        }
+    }
+}

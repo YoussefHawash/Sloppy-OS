@@ -1,0 +1,8 @@
+// Allow the tablet's SSH account to request suspend without a password prompt.
+polkit.addRule(function(action, subject) {
+    if (subject.user == "theta" &&
+        (action.id == "org.freedesktop.login1.suspend" ||
+         action.id == "org.freedesktop.login1.suspend-multiple-sessions")) {
+        return polkit.Result.YES;
+    }
+});

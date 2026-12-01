@@ -1,0 +1,3 @@
+# Power menu and fixed Wi-Fi operations of the assistant app.
+theta ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot
+theta ALL=(root) NOPASSWD: /usr/local/libexec/assistant-wifi scan, /usr/local/libexec/assistant-wifi join

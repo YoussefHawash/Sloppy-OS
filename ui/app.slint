@@ -1,0 +1,837 @@
+// The assistant: a launcher with a status bar that hosts modules.
+// To add a module: write ui/<module>.slint with a global + page, import it here,
+// add a page line below, and register it in src/modules/mod.rs.
+import "../assets/fonts/NotoSans-Regular.ttf";
+import "../assets/fonts/NotoSans-Bold.ttf";
+import "../assets/fonts/NotoSansArabic-Regular.ttf";
+import "../assets/fonts/NotoSansArabic-Bold.ttf";
+import "../assets/fonts/DejaVuSansMono.ttf";
+import "../assets/fonts/DejaVuSansMono-Bold.ttf";
+
+import { Theme, Icons, Icon, IconButton, Button, Bar, Panel, Caption, SectionHeader, Led, Toast } from "theme.slint";
+import { SpotifyState, SpotifyPage, NowPlayingCard, Tile, Dev, TrackItem } from "spotify.slint";
+import { TermState, TerminalPage } from "terminal.slint";
+import { JarvisPage, JarvisState, JarvisPhase } from "jarvis.slint";
+import { WifiState, WifiNetwork, WifiPage } from "wifi.slint";
+import { StatsState, StatsPage, Series, ChartData, Stat, Meter, Part, OvTile, CoreLoad, ProcRow } from "stats.slint";
+import { SmartHomeState, SmartHomePage, HomeSwitch, HomeDevice } from "smarthome.slint";
+import { T3State, T3Page, T3Project, T3Thread, T3Msg, T3Env, T3Choice, T3InputOption, T3UsageAccount, T3UsageWindow } from "t3.slint";
+
+export { SpotifyState, Tile, Dev, TrackItem, TermState, StatsState, Series, ChartData, Stat, Meter, Part, OvTile, CoreLoad, ProcRow }
+export { JarvisState, JarvisPhase }
+export { WifiState, WifiNetwork }
+export { SmartHomeState, HomeSwitch, HomeDevice }
+export { T3State, T3Project, T3Thread, T3Msg, T3Env, T3Choice, T3InputOption, T3UsageAccount, T3UsageWindow }
+
+export struct ModuleInfo {
+    id: string,
+    name: string,
+    icon: string,
+    color: color,
+    icon-color: color,
+    icon-size: length,
+    // Official app logo (88x88 at 2x, pre-scaled); used instead of `icon` when set.
+    logo: image,
+}
+
+export enum RestartStatus { Idle, Restarting, Failed }
+
+export global AppState {
+    // Change it with `open(id)` (not by assigning) so the page switch is animated.
+    in-out property <string> current: "home";
+    in property <[ModuleInfo]> modules;
+    // Module tile drop shadow, blurred once in Rust (modules/mod.rs `tile_shadow`).
+    in property <image> tile-shadow;
+    in property <image> wallpaper;
+    in property <string> clock: "--:--";
+    in property <string> ampm: "";
+    in property <string> date: "";
+    in property <int> battery: -1;
+    in property <bool> charging: false;
+    in property <int> wifi: -1; // 0..4 bars, -1 = disconnected
+    in property <string> wifi-name: "";
+    in property <string> ip: "";
+    in property <string> battery-detail: "";
+    in-out property <float> brightness: 0.6;
+    in-out property <int> timeout-index: 2;
+    in property <[string]> timeout-labels: ["30 s", "1 min", "2 min", "5 min", "Never"];
+    in-out property <bool> power-menu-open: false;
+    in-out property <RestartStatus> restart-status: RestartStatus.Idle;
+    // Spotify focus mode (library panel hidden); kept while you're on other pages.
+    in-out property <bool> spotify-focus: false;
+    // On-screen display for the volume buttons.
+    in property <bool> osd-visible: false;
+    in property <float> osd-value: 0;
+    in property <string> osd-text: "";
+
+    callback open(string);
+    callback set-brightness(float);
+    callback save-brightness();
+    callback set-timeout(int);
+    callback power-off();
+    callback reboot();
+    callback screen-off();
+    // Crossfade the next frame (for in-page view changes).
+    callback animate();
+}
+
+// Battery outline with a fill bar for the charge; a bolt inside while charging.
+component BatteryIcon inherits Rectangle {
+    in property <int> level; // 0..100
+    in property <bool> charging;
+    property <color> tone: charging ? Theme.ok : (level < 15 ? Theme.danger : Theme.text);
+    width: 25px;
+    height: 12px;
+    Rectangle {
+        x: 0;
+        width: parent.width - 2px;
+        border-width: 1px;
+        border-color: Theme.text.with-alpha(0.55);
+        border-radius: 3px;
+        Rectangle {
+            x: 2px;
+            y: 2px;
+            height: parent.height - 4px;
+            width: (parent.width - 4px) * clamp(root.level, 0, 100) / 100;
+            border-radius: 1.5px;
+            background: root.tone;
+        }
+    }
+    // Terminal nub.
+    Rectangle {
+        x: parent.width - 2px;
+        y: (parent.height - self.height) / 2;
+        width: 2px;
+        height: 5px;
+        border-radius: 1px;
+        background: Theme.text.with-alpha(0.55);
+    }
+    if root.charging: Icon {
+        x: (parent.width - 2px - self.width) / 2;
+        y: -1px;
+        width: 14px;
+        height: 14px;
+        d: Icons.bolt;
+        fill: #ffffff;
+        stroke: #000000;
+        stroke-width: 1.2px;
+    }
+}
+
+component StatusBar inherits Rectangle {
+    height: 30px;
+    background: Theme.panel;
+    property <bool> in-module: AppState.current != "home";
+
+    // Bottom hairline.
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+
+    if in-module: Rectangle {
+        x: 6px;
+        y: 3px;
+        width: 92px;
+        height: 24px;
+        border-radius: 12px;
+        background: back-ta.pressed ? Theme.surface-hi : transparent;
+        Icon {
+            x: 8px;
+            width: 16px;
+            height: 16px;
+            d: Icons.back;
+            fill: Theme.muted;
+        }
+        Text {
+            x: 30px;
+            text: "Home";
+            color: Theme.text;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        back-ta := TouchArea { clicked => { AppState.open("home"); } }
+    }
+
+    Text {
+        x: (parent.width - self.width) / 2;
+        text: AppState.clock + (AppState.ampm != "" ? " " + AppState.ampm : "");
+        color: Theme.text;
+        font-family: Theme.mono;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+
+    HorizontalLayout {
+        x: parent.width - self.width - 14px;
+        height: parent.height;
+        spacing: 8px;
+        alignment: end;
+        Icon {
+            y: (30px - self.height) / 2;
+            width: 15px;
+            height: 15px;
+            d: AppState.wifi < 0 ? Icons.wifi-off : Icons.wifi;
+            fill: AppState.wifi < 0 ? Theme.danger : (AppState.wifi >= 3 ? Theme.text : Theme.muted);
+        }
+        Rectangle { width: 4px; }
+        Text {
+            text: AppState.battery >= 0 ? AppState.battery + "%" : "";
+            color: AppState.battery >= 0 && AppState.battery < 15 && !AppState.charging ? Theme.danger : Theme.text;
+            font-family: Theme.mono;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        if AppState.battery >= 0: BatteryIcon {
+            y: (30px - self.height) / 2;
+            level: AppState.battery;
+            charging: AppState.charging;
+        }
+    }
+}
+
+component ModuleTile inherits Rectangle {
+    in property <ModuleInfo> info;
+    callback clicked();
+    // The module's signal colour: the tile colour, or the icon colour on a black
+    // tile (Spotify); logos keep their own colours.
+    property <color> hue: info.color == #000000 ? info.icon-color : info.color;
+    // The tile's drop shadow (blur 14px, offset y 4px, #00000070) as a pre-blurred
+    // image: Slint's drop-shadow is recomputed per pixel on every redraw (~5 ms a
+    // tile on the tablet). Its size and the 14px margin must match `tile_shadow`.
+    Image {
+        x: (parent.width - 88px) / 2 - 14px;
+        y: 4px - 14px;
+        width: 116px;
+        height: 116px;
+        source: AppState.tile-shadow;
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 0;
+        width: 88px;
+        height: 88px;
+        border-radius: 24px;
+        background: ta.pressed ? Theme.glass-pressed : #0b0f14e6;
+        clip: true;
+        if info.logo.width > 0: Image {
+            width: parent.width;
+            height: parent.height;
+            source: info.logo;
+            opacity: ta.pressed ? 0.7 : 1;
+        }
+        if info.logo.width == 0: Rectangle {
+            background: @linear-gradient(180deg, root.hue.with-alpha(0.28) 0%, root.hue.with-alpha(0.04) 100%);
+        }
+        if info.logo.width == 0: Icon {
+            d: info.icon;
+            width: info.icon-size * 1.05;
+            height: info.icon-size * 1.05;
+            fill: root.hue.brighter(0.25);
+        }
+        // Hairline edge in the module colour (drawn last, over a logo too).
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: 1px;
+            border-color: info.logo.width > 0 ? #ffffff1f : root.hue.with-alpha(0.5);
+        }
+    }
+    Text {
+        y: 100px;
+        width: parent.width;
+        text: info.name;
+        color: Theme.text;
+        font-size: 15px;
+        font-weight: 600;
+        horizontal-alignment: center;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Compact read-out on the home screen: icon + monospace text on dark glass.
+component InfoChip inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <color> tone: Theme.text;
+    height: 30px;
+    width: row.preferred-width;
+    border-radius: 15px;
+    border-width: 1px;
+    border-color: Theme.line-hi;
+    background: #0b0f14b3;
+    row := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 14px;
+        spacing: 8px;
+        Icon {
+            y: (30px - self.height) / 2;
+            width: 15px;
+            height: 15px;
+            d: root.icon;
+            fill: root.tone;
+        }
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-family: Theme.mono;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component HomePage inherits Rectangle {
+    background: Theme.bg;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: AppState.wallpaper;
+        image-fit: cover;
+    }
+    big-clock := Text {
+        x: 38px;
+        y: 26px;
+        text: AppState.clock;
+        color: Theme.text.with-alpha(0.92);
+        font-size: 88px;
+        font-weight: 700;
+    }
+    Text {
+        x: big-clock.x + big-clock.width + 10px;
+        y: big-clock.y + 76px;
+        text: AppState.ampm;
+        color: Theme.accent;
+        font-family: Theme.mono;
+        font-size: 18px;
+        font-weight: 700;
+    }
+    Text {
+        x: 42px;
+        y: 136px;
+        text: AppState.date;
+        color: Theme.muted;
+        font-size: 19px;
+    }
+    HorizontalLayout {
+        x: 40px;
+        y: 176px;
+        height: 30px;
+        spacing: 8px;
+        InfoChip {
+            icon: AppState.wifi < 0 ? Icons.wifi-off : Icons.wifi;
+            tone: AppState.wifi < 0 ? Theme.danger : Theme.accent;
+            text: AppState.wifi < 0 ? "offline" : (AppState.ip != "" ? AppState.ip : AppState.wifi-name);
+        }
+        if AppState.battery >= 0: InfoChip {
+            icon: AppState.charging ? Icons.bolt : Icons.battery;
+            tone: AppState.charging ? Theme.ok : (AppState.battery < 15 ? Theme.danger : Theme.text);
+            text: AppState.battery + "%";
+        }
+    }
+    NowPlayingCard {
+        x: 420px;
+        y: 40px;
+        width: root.width - self.x - 40px;
+        height: 130px;
+        backdrop: AppState.wallpaper;
+        backdrop-x: self.x;
+        backdrop-y: self.y;
+        open => { AppState.open("spotify"); }
+    }
+    SectionHeader {
+        x: 40px;
+        y: 268px;
+        width: root.width - 80px;
+        text: "Modules";
+        note: AppState.modules.length + " loaded";
+    }
+    // 140px per tile; narrower when more modules than fit in one row.
+    property <length> tile-step: min(140px, (root.width - 56px) / max(1, AppState.modules.length));
+    for m[i] in AppState.modules: ModuleTile {
+        x: 28px + i * root.tile-step;
+        y: 306px;
+        width: root.tile-step - 8px;
+        height: 126px;
+        info: m;
+        clicked => { AppState.open(m.id); }
+    }
+}
+
+// Icon in a small rounded square, for settings rows.
+component RowIcon inherits Rectangle {
+    in property <string> icon;
+    in property <color> tone: Theme.accent;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: tone.with-alpha(0.35);
+    background: tone.with-alpha(0.12);
+    Icon {
+        width: 20px;
+        height: 20px;
+        d: root.icon;
+        fill: root.tone;
+    }
+}
+
+component SettingsPage inherits Rectangle {
+    background: Theme.bg;
+    property <length> pad: 28px;
+    property <length> col-w: (root.width - 3 * pad) / 2;
+
+    // ---- Display ----
+    Panel {
+        x: root.pad;
+        y: 22px;
+        width: root.col-w;
+        height: 236px;
+        SectionHeader {
+            x: 18px;
+            y: 16px;
+            width: parent.width - 36px;
+            text: "Display";
+        }
+        Text {
+            x: 18px;
+            y: 50px;
+            text: "Brightness";
+            color: Theme.text;
+            font-size: 15px;
+        }
+        Text {
+            x: parent.width - self.width - 18px;
+            y: 50px;
+            text: round(AppState.brightness * 100) + "%";
+            color: Theme.accent;
+            font-family: Theme.mono;
+            font-size: 14px;
+            font-weight: 700;
+        }
+        Icon {
+            x: 18px;
+            y: 84px;
+            width: 20px;
+            height: 20px;
+            d: Icons.brightness;
+            fill: Theme.muted;
+        }
+        Bar {
+            x: 52px;
+            y: 74px;
+            width: parent.width - 70px;
+            value: AppState.brightness;
+            changed(v) => { AppState.set-brightness(v); }
+            released(v) => {
+                AppState.set-brightness(v);
+                AppState.save-brightness();
+            }
+        }
+        Text {
+            x: 18px;
+            y: 132px;
+            text: "Screen off after";
+            color: Theme.text;
+            font-size: 15px;
+        }
+        // Segmented control.
+        Rectangle {
+            x: 18px;
+            y: 164px;
+            width: parent.width - 36px;
+            height: 44px;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.line;
+            background: Theme.bg;
+            property <length> seg-w: (self.width - 8px) / AppState.timeout-labels.length;
+            for label[i] in AppState.timeout-labels: Rectangle {
+                x: 4px + i * parent.seg-w;
+                y: 4px;
+                width: parent.seg-w;
+                height: parent.height - 8px;
+                border-radius: 9px;
+                property <bool> on: AppState.timeout-index == i;
+                border-width: self.on ? 1px : 0px;
+                border-color: Theme.accent.with-alpha(0.6);
+                background: self.on ? Theme.accent.with-alpha(0.16) : (t-ta.pressed ? Theme.surface-hi : transparent);
+                Text {
+                    text: label;
+                    color: parent.on ? Theme.accent : Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 13px;
+                    font-weight: parent.on ? 700 : 400;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                t-ta := TouchArea { clicked => { AppState.set-timeout(i); } }
+            }
+        }
+    }
+
+    // ---- System status ----
+    Panel {
+        x: root.pad * 2 + root.col-w;
+        y: 22px;
+        width: root.col-w;
+        height: 236px;
+        SectionHeader {
+            x: 18px;
+            y: 16px;
+            width: parent.width - 36px;
+            text: "System";
+        }
+        // Wi-Fi row: opens the network list.
+        Rectangle {
+            x: 8px;
+            y: 46px;
+            width: parent.width - 16px;
+            height: 70px;
+            border-radius: 10px;
+            background: wifi-ta.pressed ? Theme.surface-hi : transparent;
+            RowIcon {
+                x: 10px;
+                y: (parent.height - self.height) / 2;
+                icon: AppState.wifi < 0 ? Icons.wifi-off : Icons.wifi;
+                tone: AppState.wifi < 0 ? Theme.danger : Theme.accent;
+            }
+            Text {
+                x: 60px;
+                y: 14px;
+                width: parent.width - 100px;
+                text: AppState.wifi < 0 ? "Wi-Fi · not connected" : AppState.wifi-name;
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                x: 60px;
+                y: 38px;
+                width: parent.width - 100px;
+                text: AppState.wifi < 0 ? "tap to choose a network" : AppState.ip;
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 12px;
+                overflow: elide;
+            }
+            Icon {
+                x: parent.width - self.width - 10px;
+                y: (parent.height - self.height) / 2;
+                width: 20px;
+                height: 20px;
+                d: Icons.chevron-right;
+                fill: Theme.dim;
+            }
+            wifi-ta := TouchArea { clicked => { AppState.open("wifi"); } }
+        }
+        Rectangle {
+            x: 18px;
+            y: 124px;
+            width: parent.width - 36px;
+            height: 1px;
+            background: Theme.line;
+        }
+        // Battery row.
+        Rectangle {
+            x: 8px;
+            y: 132px;
+            width: parent.width - 16px;
+            height: 70px;
+            RowIcon {
+                x: 10px;
+                y: (parent.height - self.height) / 2;
+                icon: AppState.charging ? Icons.bolt : Icons.battery;
+                tone: AppState.charging ? Theme.ok : (AppState.battery >= 0 && AppState.battery < 15 ? Theme.danger : Theme.warn);
+            }
+            Text {
+                x: 60px;
+                y: 14px;
+                text: AppState.battery >= 0 ? "Battery · " + AppState.battery + "%" : "Battery";
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 600;
+            }
+            Text {
+                x: 60px;
+                y: 38px;
+                width: parent.width - 70px;
+                text: AppState.battery-detail;
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+    }
+
+    // ---- Power ----
+    Panel {
+        x: root.pad;
+        y: 278px;
+        width: root.width - 2 * root.pad;
+        height: 120px;
+        SectionHeader {
+            x: 18px;
+            y: 16px;
+            width: parent.width - 36px;
+            text: "Power";
+            tick: Theme.danger;
+        }
+        HorizontalLayout {
+            x: 18px;
+            y: 48px;
+            width: parent.width - 36px;
+            height: 52px;
+            spacing: 12px;
+            Button {
+                horizontal-stretch: 1;
+                text: "Screen off";
+                icon: Icons.brightness;
+                clicked => { AppState.screen-off(); }
+            }
+            // Restart and Power off only open the power menu: one stray tap (or the
+            // touch that wakes the screen) must never turn the tablet off.
+            Button {
+                horizontal-stretch: 1;
+                text: "Restart…";
+                icon: Icons.restart;
+                clicked => { AppState.power-menu-open = true; }
+            }
+            Button {
+                horizontal-stretch: 1;
+                text: "Power off…";
+                icon: Icons.power;
+                tone: Theme.danger.with-alpha(0.14);
+                edge: Theme.danger.with-alpha(0.5);
+                text-color: Theme.danger;
+                clicked => { AppState.power-menu-open = true; }
+            }
+        }
+    }
+}
+
+component PowerMenu inherits Rectangle {
+    background: #000000c0;
+    TouchArea { clicked => { AppState.power-menu-open = false; } }
+    Panel {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 400px;
+        height: 276px;
+        border-radius: 18px;
+        border-color: Theme.line-hi;
+        background: Theme.panel;
+        TouchArea { }
+        VerticalLayout {
+            padding: 22px;
+            spacing: 12px;
+            SectionHeader {
+                text: "Power";
+                tick: Theme.danger;
+            }
+            Rectangle { height: 2px; }
+            Button {
+                text: "Power off";
+                icon: Icons.power;
+                tone: Theme.danger.with-alpha(0.14);
+                edge: Theme.danger.with-alpha(0.5);
+                text-color: Theme.danger;
+                clicked => { AppState.power-off(); }
+            }
+            Button {
+                text: "Restart";
+                icon: Icons.restart;
+                clicked => { AppState.reboot(); }
+            }
+            Button {
+                text: "Cancel";
+                tone: transparent;
+                edge: transparent;
+                text-color: Theme.muted;
+                clicked => { AppState.power-menu-open = false; }
+            }
+        }
+    }
+}
+
+component SplashTitle inherits Text {
+    color: #f5f6fa;
+    font-size: 60px;
+    font-weight: 700;
+    horizontal-alignment: left;
+    vertical-alignment: center;
+}
+
+component BootSplash inherits Rectangle {
+    background: #08090d;
+    callback finished();
+    property <int> step: 0;
+    property <[string]> prefixes: ["", "S", "Sl", "Slo", "Slop", "Slopp", "Sloppy", "Sloppy ", "Sloppy O", "Sloppy OS"];
+    property <int> last-letter: prefixes.length - 1;
+
+    Timer {
+        interval: 120ms;
+        running: root.step < 20;
+        triggered => {
+            root.step += 1;
+            if root.step == 20 {
+                root.finished();
+            }
+        }
+    }
+
+    full-title := SplashTitle {
+        visible: false;
+        text: root.prefixes[root.last-letter];
+    }
+    title := SplashTitle {
+        x: (root.width - full-title.preferred-width) / 2;
+        width: full-title.preferred-width;
+        height: root.height;
+        text: root.prefixes[min(root.step, root.last-letter)];
+    }
+    Rectangle {
+        x: title.x + title.preferred-width + 5px;
+        y: (root.height - self.height) / 2;
+        width: 3px;
+        height: 56px;
+        border-radius: 1.5px;
+        background: #f5f6fa;
+        opacity: root.step < root.last-letter || mod(root.step - root.last-letter, 6) < 3 ? 1 : 0;
+        animate opacity { duration: 85ms; }
+    }
+}
+
+export component AppWindow inherits Window {
+    preferred-width: 960px;
+    preferred-height: 600px;
+    background: Theme.bg;
+    default-font-family: "Noto Sans";
+    in property <bool> boot-splash-visible;
+    callback boot-splash-finished();
+
+    if boot-splash-visible: BootSplash {
+        width: root.width;
+        height: root.height;
+        finished => { root.boot-splash-finished(); }
+    }
+
+    // Full-screen modules (Spotify) hide the status bar and draw their own.
+    property <bool> show-shell: !boot-splash-visible && AppState.current != "spotify";
+    if show-shell: StatusBar {
+        x: 0;
+        y: 0;
+        width: root.width;
+    }
+    if show-shell: Rectangle {
+        x: 0;
+        y: 30px;
+        width: root.width;
+        height: root.height - 30px;
+        if AppState.current == "home": HomePage { }
+        if AppState.current == "jarvis": JarvisPage { brightness: AppState.brightness; }
+        if AppState.current == "terminal": TerminalPage { }
+        if AppState.current == "stats": StatsPage { }
+        if AppState.current == "smarthome": SmartHomePage { wallpaper: AppState.wallpaper; }
+        if AppState.current == "t3": T3Page { }
+        if AppState.current == "settings": SettingsPage { }
+        if AppState.current == "wifi": WifiPage { back => { AppState.open("settings"); } }
+    }
+    if !boot-splash-visible && AppState.current == "spotify": SpotifyPage {
+        width: root.width;
+        height: root.height;
+        clock: AppState.clock;
+        battery: AppState.battery >= 0 ? (AppState.charging ? "⚡" : "") + AppState.battery + "%" : "";
+        home => { AppState.open("home"); }
+        focus-mode <=> AppState.spotify-focus;
+        animate => { AppState.animate(); }
+    }
+    if !boot-splash-visible && JarvisState.timer-done: Toast {
+        width: 280px;
+        x: (root.width - self.width) / 2;
+        y: 42px;
+        text: "Jarvis · Time is up";
+        dismiss => { JarvisState.timer-done = false; }
+    }
+    if !boot-splash-visible && AppState.power-menu-open: PowerMenu { }
+
+    if !boot-splash-visible && AppState.osd-visible: Rectangle {
+        x: (root.width - self.width) / 2;
+        y: 22px;
+        width: 380px;
+        height: 60px;
+        border-radius: 30px;
+        background: #0e141bf2;
+        border-width: 1px;
+        border-color: Theme.line-hi;
+        Icon {
+            x: 22px;
+            width: 24px;
+            height: 24px;
+            d: Icons.volume;
+            fill: Theme.accent;
+        }
+        if AppState.osd-text != "": Text {
+            x: 60px;
+            width: parent.width - 82px;
+            text: AppState.osd-text;
+            color: Theme.text;
+            font-size: 15px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if AppState.osd-text == "": Rectangle {
+            x: 60px;
+            y: (parent.height - self.height) / 2;
+            width: parent.width - 136px;
+            height: 6px;
+            border-radius: 3px;
+            background: Theme.surface-hi;
+            Rectangle {
+                x: 0;
+                width: parent.width * AppState.osd-value;
+                border-radius: 3px;
+                background: Theme.accent;
+            }
+        }
+        if AppState.osd-text == "": Text {
+            x: parent.width - self.width - 22px;
+            text: round(AppState.osd-value * 100) + "%";
+            color: Theme.text;
+            font-family: Theme.mono;
+            font-size: 14px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+
+    if AppState.restart-status != RestartStatus.Idle: Rectangle {
+        width: root.width;
+        height: root.height;
+        background: Theme.bg;
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: AppState.restart-status == RestartStatus.Failed
+                ? "Restart failed. Tap to dismiss."
+                : "Restarting…";
+            color: Theme.text;
+            font-family: Theme.mono;
+            font-size: 26px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            clicked => {
+                if AppState.restart-status == RestartStatus.Failed {
+                    AppState.restart-status = RestartStatus.Idle;
+                }
+            }
+        }
+    }
+}

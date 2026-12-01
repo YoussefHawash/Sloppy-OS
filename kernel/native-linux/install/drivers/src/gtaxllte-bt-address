@@ -1,0 +1,36 @@
+#!/bin/sh
+# The QCA9377 NVM has no valid Bluetooth address (Samsung programs one from EFS).
+# Give hci0 a stable address derived from this tablet's eMMC CID.
+# btmgmt only prints and exits reliably on a terminal, so run it under script(1).
+set -eu
+cid=$(cat /sys/block/mmcblk0/device/cid)
+addr=02:$(printf '%s' "$cid" | sha256sum | cut -c1-10 | sed 's/../&:/g; s/:$//')
+mgmt() { timeout 10 script -qec "btmgmt --index 0 $*" /dev/null </dev/null | tr -d '\r'; }
+for i in 1 2 3 4 5 6 7 8 9 10; do
+    [ -e /sys/class/bluetooth/hci0 ] && break
+    sleep 1
+done
+# Wi-Fi and Bluetooth share the QCA9377: re-initialising Bluetooth while the
+# Wi-Fi side powers up leaves ath10k unable to enable its SDIO function (-62).
+# Wait until wlan0 is up (or give up after 45 s) before touching Bluetooth.
+for i in $(seq 1 45); do
+    [ "$(cat /sys/class/net/wlan0/operstate 2>/dev/null)" = up ] && break
+    systemctl is-failed --quiet wpa_supplicant@wlan0.service && break
+    sleep 1
+done
+current=$(mgmt info | sed -n 's/^[[:space:]]*addr \([0-9A-Fa-f:]*\) .*/\1/p' | head -1)
+case "$current" in
+    ''|00:00:00:00:5A:AD|00:00:00:00:00:00) ;;	# NVM placeholder: set ours
+    *) echo "Bluetooth address already $current"; exit 0 ;;
+esac
+mgmt public-addr "$addr"
+# The controller re-runs its setup after the change; allow it up to 10 s.
+for i in 1 2 3 4 5 6 7 8 9 10; do
+    if mgmt info | grep -qi "addr $addr "; then
+        echo "Bluetooth address set to $addr"
+        exit 0
+    fi
+    sleep 1
+done
+echo "could not confirm Bluetooth address $addr" >&2
+exit 1

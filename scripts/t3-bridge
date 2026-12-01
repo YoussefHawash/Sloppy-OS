@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+"""T3 Code bridge for the tablet's T3 module. Runs on a machine that hosts T3 Code.
+
+The tablet runs it over SSH (`ssh <host> ~/.local/bin/assistant-t3-bridge <command>`)
+and reads one JSON document from stdout. Install: scripts/install-t3-bridge.sh (or
+the tablet's "Add environment", which copies this file over SSH).
+
+  info                              host name + T3 version (connection test)
+  projects                          projects with thread counts
+  threads <project-id>              threads of a project, newest first
+  show <thread-id> [n]              thread state + its latest n messages
+  poll <project-id> [<thread-id> [n]]   threads + show in one call (runs both at once)
+  models                            providers and their models, for the pickers
+  send <thread-id>                  message from stdin to a thread
+  start <project-id> [<provider> <model>]   new thread, first message from stdin
+  configure <thread-id> <provider> <model>  switch the thread's model (next turn on)
+  usage                             tokens + estimated API cost per model: today, 7 days, 30 days
+  add-project <path> [title]        add a folder on this machine as a T3 project
+  --ssh                             forced-command mode: run SSH_ORIGINAL_COMMAND
+
+It uses the official `t3` CLI (which signs in to the running T3 Code server as a
+short-lived local client). The CLI has no "configure"/generic tool command, so the
+bridge keeps a copy of the CLI bundle with one extra `thread call <tool> <json>`
+subcommand in ~/.cache/assistant-t3-bridge/ (rebuilt when T3 Code updates).
+Project/thread counts and the model list are read read-only from T3's state.
+"""
+
+import glob
+import json
+import os
+import shutil
+import socket
+import sqlite3
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+
+# Bumped on every change: the tablet re-installs this file on hosts that report an older one.
+BRIDGE_VERSION = "3"
+HOME = os.environ.get("T3CODE_HOME", os.path.expanduser("~/.t3"))
+USERDATA = os.path.join(HOME, "userdata")
+STATE_DB = os.path.join(USERDATA, "statev2.sqlite")
+CACHE = os.path.join(os.path.expanduser("~/.cache"), "assistant-t3-bridge")
+
+
+class Fail(Exception):
+    pass
+
+
+def fail(msg, code=1):
+    print(json.dumps({"error": msg}))
+    sys.exit(code)
+
+
+# ------------------------------------------------------------------ t3 CLI
+
+def app_mount():
+    """The running desktop app's AppImage mount (has the electron binary + bundle)."""
+    for mount in sorted(glob.glob("/tmp/.mount_T3-Cod*")):
+        exe = os.path.join(mount, "t3code")
+        if os.access(exe, os.X_OK) and os.path.isdir(os.path.join(mount, "resources")):
+            return mount
+    return None
+
+
+def t3_command():
+    """[argv prefix], env for the stock CLI."""
+    for c in (os.path.join(HOME, "bin", "t3"), shutil.which("t3")):
+        if c and os.access(c, os.X_OK):
+            try:
+                if subprocess.run([c, "--version"], capture_output=True, timeout=20).returncode == 0:
+                    return [c], {}
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+    m = app_mount()
+    if m:
+        bundle = os.path.join(m, "resources", "app.asar", "apps", "server", "dist", "bin.mjs")
+        return [os.path.join(m, "t3code"), bundle], {"ELECTRON_RUN_AS_NODE": "1", "T3CODE_HOME": HOME}
+    raise Fail("T3 Code is not running")
+
+
+COPY_JS = r"""
+const fs = require('fs'), path = require('path');
+const [src, dst] = process.argv.slice(1);
+fs.mkdirSync(dst, { recursive: true });
+for (const f of fs.readdirSync(src)) {
+  const p = path.join(src, f);
+  if (fs.statSync(p).isFile()) fs.writeFileSync(path.join(dst, f), fs.readFileSync(p));
+}
+"""
+
+CALL_CMD = '''const threadCallCommand = make$1("call", {
+	...projectLocationFlags,
+	tool: String$2("tool"),
+	args: String$2("args"),
+}).pipe(withDescription("Call one T3 Code tool with JSON arguments (assistant-t3-bridge)."), withHandler((flags) => withThreadTools(flags, fn("cli.thread.call")(function* (tools) {
+	const result = yield* tools.call(flags.tool, JSON.parse(flags.args), Unknown);
+	yield* printJson(result);
+})).pipe(reportThreadErrors)));
+'''
+
+
+def patched_cli():
+    """argv prefix + env for the CLI copy that has `thread call`."""
+    m = app_mount()
+    if not m:
+        raise Fail("T3 Code desktop app is not running")
+    exe = os.path.join(m, "t3code")
+    dist = os.path.join(m, "resources", "app.asar", "apps", "server", "dist")
+    env = {"ELECTRON_RUN_AS_NODE": "1", "T3CODE_HOME": HOME}
+    # The bundle file names carry content hashes: they name the version.
+    r = subprocess.run([exe, "-e", "console.log(require('fs').readdirSync(process.argv[1]).filter(f=>f.startsWith('binCli-')).join(''))", dist],
+                       capture_output=True, text=True, env=dict(os.environ, **env), timeout=30)
+    name = r.stdout.strip()
+    if not name.startswith("binCli-"):
+        raise Fail("unexpected T3 Code bundle layout")
+    out = os.path.join(CACHE, name.removesuffix(".mjs"))
+    ready = os.path.join(out, ".patched")
+    if not os.path.exists(ready):
+        shutil.rmtree(out, ignore_errors=True)
+        subprocess.run([exe, "-e", COPY_JS, dist, out], check=True, env=dict(os.environ, **env), timeout=60)
+        p = os.path.join(out, name)
+        s = open(p, encoding="utf-8").read()
+        anchor = 'const threadShowCommand = make$1("show", {'
+        listed = "\tthreadSendCommand,\n"
+        if s.count(anchor) != 1 or s.count(listed) != 1:
+            shutil.rmtree(out, ignore_errors=True)
+            raise Fail("this T3 Code version can't be extended; model switching unavailable")
+        s = s.replace(anchor, CALL_CMD + anchor, 1).replace(listed, listed + "\tthreadCallCommand,\n", 1)
+        open(p, "w", encoding="utf-8").write(s)
+        open(ready, "w").close()
+        # Drop copies for older versions.
+        for old in glob.glob(os.path.join(CACHE, "binCli-*")):
+            if old != out:
+                shutil.rmtree(old, ignore_errors=True)
+    return [exe, os.path.join(out, "bin.mjs")], env
+
+
+def run(prefix_env, args, stdin=None):
+    prefix, extra = prefix_env
+    r = subprocess.run(prefix + args, input=stdin, capture_output=True, text=True,
+                       env=dict(os.environ, **extra), timeout=120, cwd=HOME)
+    if r.returncode != 0:
+        msg = (r.stderr.strip() or r.stdout.strip() or "t3 failed").splitlines()[-1]
+        raise Fail(msg[:300])
+    return r.stdout
+
+
+def t3(args, stdin=None):
+    return run(t3_command(), args, stdin)
+
+
+def tool(name, args):
+    return json.loads(run(patched_cli(), ["thread", "call", name, json.dumps(args)]))
+
+
+# ------------------------------------------------------------------ state db
+
+def db():
+    try:
+        return sqlite3.connect(f"file:{STATE_DB}?mode=ro", uri=True, timeout=5)
+    except sqlite3.Error as e:
+        raise Fail(f"cannot open T3 state: {e}")
+
+
+def projects():
+    rows = db().execute(
+        """
+        SELECT p.project_id, p.title, p.workspace_root,
+               (SELECT COUNT(*) FROM orchestration_v2_projection_threads t
+                 WHERE t.project_id = p.project_id AND t.deleted_at IS NULL AND t.archived_at IS NULL),
+               (SELECT COUNT(DISTINCT r.thread_id) FROM orchestration_v2_projection_runs r
+                  JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id
+                 WHERE t.project_id = p.project_id AND r.status = 'running' AND t.deleted_at IS NULL),
+               (SELECT MAX(t.updated_at) FROM orchestration_v2_projection_threads t
+                 WHERE t.project_id = p.project_id AND t.deleted_at IS NULL)
+          FROM projection_projects p
+         WHERE p.deleted_at IS NULL AND p.archived_at IS NULL
+        """
+    ).fetchall()
+    out = [{"id": r[0], "title": r[1], "root": r[2], "threads": r[3], "running": r[4], "updatedAt": r[5] or ""} for r in rows]
+    out.sort(key=lambda p: p["updatedAt"], reverse=True)
+    return {"projects": out}
+
+
+PROVIDER_NAMES = {"claudeAgent": "Claude", "codex": "Codex", "cursor": "Cursor", "grok": "Grok",
+                  "opencode": "OpenCode", "antigravity": "Gemini"}
+
+
+def models():
+    """Providers you use (configured or seen in threads), each with its current
+    models (T3's model manifest) plus any model your threads use."""
+    try:
+        manifest = json.load(open(os.path.join(USERDATA, "model-manifest.json")))["manifest"]
+    except (OSError, ValueError, KeyError):
+        manifest = {}
+    try:
+        settings = json.load(open(os.path.join(USERDATA, "settings.json")))
+    except (OSError, ValueError):
+        settings = {}
+    used = db().execute(
+        """SELECT provider_instance_id, json_extract(payload_json, '$.modelSelection.model'), MAX(updated_at)
+             FROM orchestration_v2_projection_threads
+            WHERE deleted_at IS NULL AND provider_instance_id IS NOT NULL
+            GROUP BY 1, 2 ORDER BY 3 DESC"""
+    ).fetchall()
+    order = []
+    for inst, cfg in (settings.get("providerInstances") or {}).items():
+        if cfg.get("enabled", True):
+            order.append(inst)
+    for inst, _, _ in used:
+        if inst not in order:
+            order.append(inst)
+    if "claudeAgent" not in order:
+        order.insert(0, "claudeAgent")
+    names = {}
+    for prov in (manifest.get("providers") or {}).values():
+        for m in prov.get("models", []):
+            names[m["slug"]] = m.get("name", m["slug"])
+    out = []
+    for inst in order:
+        driver = ((settings.get("providerInstances") or {}).get(inst) or {}).get("driver", inst)
+        slugs = [m for i, m, _ in used if i == inst and m]
+        for m in (manifest.get("currentModels") or {}).get(driver, []):
+            if m not in slugs:
+                slugs.append(m)
+        if slugs:
+            out.append({"id": inst, "name": PROVIDER_NAMES.get(driver, inst),
+                        "models": [{"id": s, "name": names.get(s, s)} for s in slugs]})
+    return {"providers": out}
+
+
+def usage():
+    """From T3's usage scan cache (what its Usage page shows): every agent turn's
+    tokens per model. Cost = API list price from T3's rate table (an estimate;
+    subscriptions don't pay it)."""
+    import time
+    try:
+        doc = json.load(open(os.path.join(USERDATA, "usage-scan-cache-v17.json")))
+    except (OSError, ValueError):
+        raise Fail("no usage data yet (open Usage in T3 Code once)")
+    try:
+        rates = json.load(open(os.path.join(USERDATA, "usage-model-rates.json")))["document"]
+    except (OSError, ValueError, KeyError):
+        rates = {}
+    models = doc.get("models", [])
+    now = time.time() * 1000
+    day0 = time.mktime(time.localtime()[:3] + (0, 0, 0, 0, 0, -1)) * 1000
+    periods = [("Today", day0), ("7 days", now - 7 * 86400e3), ("30 days", now - 30 * 86400e3)]
+    seen = set()
+    acc = [dict() for _ in periods]
+
+    def rate(m, key):
+        r = rates.get(m) or next((v for k, v in rates.items() if k.endswith("/" + m)), {})
+        v = r.get(key)
+        return v if isinstance(v, (int, float)) else 0.0
+
+    for entry in (doc.get("files") or {}).values():
+        for row in (entry.get("r") or []) + (entry.get("t") or []):
+            if not isinstance(row, list) or len(row) < 11:
+                continue
+            ts, mi, _, unc, cached, create, out, reason, key = row[:9]
+            if key is not None:
+                if key in seen:
+                    continue
+                seen.add(key)
+            model = models[mi] if isinstance(mi, int) and mi < len(models) else "?"
+            if model == "<synthetic>":
+                continue
+            create1h = row[13] if len(row) > 13 and isinstance(row[13], (int, float)) else 0
+            cost = (unc * rate(model, "input_cost_per_token") + cached * rate(model, "cache_read_input_token_cost")
+                    + (create - create1h) * rate(model, "cache_creation_input_token_cost")
+                    + create1h * (rate(model, "cache_creation_input_token_cost_above_1hr") or rate(model, "cache_creation_input_token_cost"))
+                    + out * rate(model, "output_cost_per_token"))
+            reported = row[9]
+            if isinstance(reported, (int, float)):
+                cost = reported
+            tokens = unc + cached + create + out
+            for i, (_, since) in enumerate(periods):
+                if ts >= since:
+                    a = acc[i].setdefault(model, {"model": model, "tokens": 0, "output": 0, "cost": 0.0, "turns": 0})
+                    a["tokens"] += tokens
+                    a["output"] += out
+                    a["cost"] += cost
+                    a["turns"] += 1
+    out = []
+    for (label, _), a in zip(periods, acc):
+        rows = sorted(a.values(), key=lambda r: r["cost"], reverse=True)
+        out.append({"label": label, "tokens": sum(r["tokens"] for r in rows), "cost": sum(r["cost"] for r in rows),
+                    "turns": sum(r["turns"] for r in rows), "models": rows})
+    return {"periods": out}
+
+
+# ------------------------------------------------------------------ commands
+
+def threads(project):
+    data = json.loads(t3(["thread", "list", "--json", "--project", project]))
+    keep = ("threadId", "title", "status", "model", "providerInstanceId", "createdAt", "updatedAt", "itemCount", "pinned")
+    return {"threads": [{k: t.get(k) for k in keep} for t in data]}
+
+
+def show(thread, n):
+    data = json.loads(t3(["thread", "show", "--json", "--messages", str(n), thread]))
+    t = data.get("thread", {})
+    keep = ("threadId", "projectId", "title", "status", "model", "providerInstanceId", "branch",
+            "pendingRequestCount", "updatedAt")
+    msgs = [{"role": m.get("role"), "text": m.get("text", "")} for m in data.get("messages", [])]
+    return {"thread": {k: t.get(k) for k in keep}, "messages": msgs}
+
+
+def poll(project, thread=None, n=30):
+    """Threads and the open thread together: one SSH round trip, two CLI runs in parallel."""
+    with ThreadPoolExecutor(2) as ex:
+        ft = ex.submit(threads, project)
+        fs = ex.submit(show, thread, n) if thread else None
+        out = {}
+        try:
+            out.update(ft.result())
+        except Fail as e:
+            out["threadsError"] = str(e)
+        if fs:
+            try:
+                out["show"] = fs.result()
+            except Fail as e:
+                out["showError"] = str(e)
+    return out
+
+
+def info():
+    version = ""
+    m = app_mount()
+    if m:
+        try:
+            version = json.load(open(os.path.join(m, "resources", "app-update.yml"))).get("version", "")
+        except (OSError, ValueError):
+            pass
+    return {"host": socket.gethostname(), "t3": bool(m) or bool(shutil.which("t3")), "version": version, "bridge": BRIDGE_VERSION}
+
+
+def main():
+    a = sys.argv[1:]
+    # Forced command for an SSH key (authorized_keys: command="… --ssh"): the
+    # requested command arrives in SSH_ORIGINAL_COMMAND; only bridge commands run.
+    if a == ["--ssh"]:
+        import shlex
+        a = shlex.split(os.environ.get("SSH_ORIGINAL_COMMAND", ""))
+        if a and os.path.basename(a[0]) in ("assistant-t3-bridge", "t3-bridge"):
+            a = a[1:]
+    if not a:
+        fail(__doc__.strip().splitlines()[0], 2)
+    cmd, n = a[0], len(a)
+    try:
+        if cmd == "info":
+            out = info()
+        elif cmd == "projects":
+            out = projects()
+        elif cmd == "threads" and n == 2:
+            out = threads(a[1])
+        elif cmd == "show" and n in (2, 3):
+            out = show(a[1], int(a[2]) if n == 3 else 40)
+        elif cmd == "poll" and n in (2, 3, 4):
+            out = poll(a[1], a[2] if n >= 3 and a[2] else None, int(a[3]) if n == 4 else 30)
+        elif cmd == "models":
+            out = models()
+        elif cmd == "send" and n == 2:
+            t3(["thread", "send", a[1], "-"], stdin=sys.stdin.read())
+            out = {"ok": True}
+        elif cmd == "start" and n in (2, 4):
+            extra = ["--provider", a[2], "--model", a[3]] if n == 4 else []
+            text = run(t3_command(), ["thread", "start", "--json", *extra, a[1], "-"], stdin=sys.stdin.read())
+            try:
+                out = {"threadId": json.loads(text).get("threadId")}
+            except ValueError:
+                out = {"threadId": text.strip().splitlines()[-1] if text.strip() else None}
+        elif cmd == "usage":
+            out = usage()
+        elif cmd == "add-project" and n in (2, 3):
+            path = os.path.expanduser(a[1])
+            if not os.path.isdir(path):
+                raise Fail(f"no such folder: {path}")
+            t3(["project", "add", *(["--title", a[2]] if n == 3 else []), path])
+            out = {"ok": True}
+        elif cmd == "configure" and n == 4:
+            r = tool("t3_thread_configure", {"threadId": a[1], "modelSelection": {"instanceId": a[2], "model": a[3]}})
+            out = {"ok": True, "modelSelection": r.get("modelSelection")}
+        else:
+            fail(f"unknown command: {' '.join(a)}", 2)
+    except Fail as e:
+        fail(str(e))
+    except subprocess.TimeoutExpired:
+        fail("T3 Code did not answer in time")
+    print(json.dumps(out))
+
+
+if __name__ == "__main__":
+    main()

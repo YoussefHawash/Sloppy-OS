@@ -1,0 +1,9 @@
+# The QCA9377 reports a generic placeholder MAC (00:03:7f:50:00:01).
+# Use a stable address derived from the machine ID instead.
+[Match]
+Driver=ath10k_sdio
+OriginalName=wlan*
+
+[Link]
+MACAddressPolicy=persistent
+NamePolicy=kernel

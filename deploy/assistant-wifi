@@ -1,0 +1,37 @@
+#!/bin/sh
+# Narrow sudo entry point for the tablet's Wi-Fi interface.
+set -eu
+export LC_ALL=C.UTF-8 INPUTRC=/dev/null
+
+case "${1-}" in
+    scan)
+        exec /usr/bin/nmcli --colors no --wait 15 --terse \
+            --fields ACTIVE,BSSID,SSID,SIGNAL,SECURITY device wifi list ifname wlan0 --rescan yes
+        ;;
+    join)
+        IFS= read -r bssid || exit 2
+        octet='[0-9A-Fa-f][0-9A-Fa-f]'
+        case "$bssid" in
+            $octet:$octet:$octet:$octet:$octet:$octet) ;;
+            *) exit 2 ;;
+        esac
+        IFS= read -r password || exit 2
+        case "$password" in
+            *[![:print:]]*) exit 2 ;;
+        esac
+        if [ -z "$password" ]; then
+            /usr/bin/nmcli --colors no --wait 40 device wifi connect "$bssid" ifname wlan0
+        else
+            # Erase any prefilled password and supply the new one through stdin.
+            printf '\025%s\n' "$password" | /usr/bin/nmcli --colors no --wait 40 --ask \
+                device wifi connect "$bssid" ifname wlan0
+        fi >/dev/null 2>&1 || {
+            status=$?
+            # nmcli exits with 1 if authentication prompts for a second password.
+            # Reserve this status for failures to invoke the helper via sudo.
+            if [ "$status" -eq 1 ]; then exit 4; fi
+            exit "$status"
+        }
+        ;;
+    *) exit 2 ;;
+esac

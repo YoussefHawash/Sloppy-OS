@@ -1,0 +1,140 @@
+import { Theme } from "theme.slint";
+
+component Key inherits Rectangle {
+    in property <string> label;
+    in property <bool> modifier: false;
+    in property <bool> selected: false;
+    in property <bool> action: false;
+    in property <bool> repeats: false;
+    callback pressed();
+
+    min-width: 44px;
+    horizontal-stretch: 1;
+    border-radius: 8px;
+    background: touch.pressed ? #607280 : self.action || self.selected ? #9de7d5 : self.modifier ? #343d48 : #242c36;
+    Text {
+        text: root.label;
+        color: root.action || root.selected ? #132e2b : Theme.text;
+        font-size: root.modifier || root.action ? 15px : 20px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    property <duration> down-at;
+    property <bool> repeated;
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.down-at = animation-tick();
+                root.repeated = false;
+            }
+        }
+        clicked => {
+            if !root.repeated { root.pressed(); }
+        }
+    }
+    Timer {
+        interval: 65ms;
+        running: root.repeats && touch.pressed;
+        triggered => {
+            if animation-tick() - root.down-at >= 350ms {
+                root.repeated = true;
+                root.pressed();
+            }
+        }
+    }
+}
+
+export component T3Keyboard inherits Rectangle {
+    in property <string> return-label: "Return";
+    callback character(string);
+    callback backspace();
+    callback enter();
+    callback hide();
+
+    background: #141a22;
+    property <bool> symbols: false;
+    property <bool> shift: false;
+    property <bool> caps: false;
+    property <duration> last-shift: -1s;
+    property <[string]> digits: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+    property <[string]> row-one: symbols ? ["!", "@", "#", "$", "%", "^", "&", "*", "(", ")"]
+        : ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"];
+    property <[string]> row-two: symbols ? ["_", "-", "+", "=", ":", ";", "'", "\"", "?"]
+        : ["a", "s", "d", "f", "g", "h", "j", "k", "l"];
+    property <[string]> row-three: symbols ? ["[", "]", "{", "}", "<", ">", "\\"]
+        : ["z", "x", "c", "v", "b", "n", "m"];
+
+    pure function label(key: string) -> string {
+        return !root.symbols && (root.shift || root.caps) ? key.to-uppercase() : key;
+    }
+    function type(key: string) {
+        root.character(root.label(key));
+        root.shift = false;
+    }
+
+    Rectangle { y: 0; height: 1px; background: #394450; }
+    VerticalLayout {
+        x: max(12px, (root.width - 900px) / 2);
+        y: 9px;
+        width: root.width - 2 * self.x;
+        height: root.height - 18px;
+        spacing: 5px;
+
+        HorizontalLayout {
+            spacing: 6px;
+            for k in root.digits: Key { label: k; pressed => { root.character(k); } }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            for k in root.row-one: Key { label: root.label(k); pressed => { root.type(k); } }
+        }
+        HorizontalLayout {
+            padding-left: 36px;
+            padding-right: 36px;
+            spacing: 6px;
+            for k in root.row-two: Key { label: root.label(k); pressed => { root.type(k); } }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Key {
+                label: root.symbols ? "ABC" : (root.caps ? "Caps" : "Shift");
+                modifier: true;
+                selected: root.shift || root.caps;
+                horizontal-stretch: 1.4;
+                pressed => {
+                    if root.symbols {
+                        root.symbols = false;
+                    } else if root.caps {
+                        root.caps = false;
+                        root.last-shift = -1s;
+                    } else if root.shift && animation-tick() - root.last-shift < 350ms {
+                        root.caps = true;
+                        root.shift = false;
+                    } else {
+                        root.shift = !root.shift;
+                        root.last-shift = animation-tick();
+                    }
+                }
+            }
+            for k in root.row-three: Key { label: root.label(k); pressed => { root.type(k); } }
+            Key { label: "⌫"; modifier: true; horizontal-stretch: 1.4; repeats: true; pressed => { root.backspace(); } }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Key {
+                label: root.symbols ? "ABC" : "?123";
+                modifier: true;
+                horizontal-stretch: 1.3;
+                pressed => { root.symbols = !root.symbols; root.shift = false; }
+            }
+            Key { label: ","; pressed => { root.character(","); } }
+            Key { label: "/"; pressed => { root.character("/"); } }
+            Key { label: "Space"; modifier: true; horizontal-stretch: 5; pressed => { root.character(" "); } }
+            Key { label: "."; pressed => { root.character("."); } }
+            Key { label: "Hide"; modifier: true; pressed => { root.hide(); } }
+            Key { label: root.return-label; action: true; horizontal-stretch: 1.7; pressed => { root.enter(); } }
+        }
+    }
+}

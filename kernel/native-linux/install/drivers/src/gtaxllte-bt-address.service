@@ -1,0 +1,15 @@
+[Unit]
+Description=Set the SM-T585 Bluetooth address
+Before=bluetooth.service
+After=sys-subsystem-bluetooth-devices-hci0.device wpa_supplicant@wlan0.service
+Wants=sys-subsystem-bluetooth-devices-hci0.device
+ConditionPathExists=/sys/block/mmcblk0/device/cid
+
+[Service]
+TimeoutStartSec=90
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/gtaxllte-bt-address
+
+[Install]
+WantedBy=bluetooth.target

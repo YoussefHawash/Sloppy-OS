@@ -1,0 +1,25 @@
+#!/bin/sh
+# QCA9377 SDIO stalls can leave wlan0 "connected" while no traffic passes.
+# Ping the default gateway every 15 s; after 3 failures in a row, make
+# NetworkManager reconnect (this restores the link, verified on the tablet).
+set -u
+fails=0
+while :; do
+    sleep 15
+    gw=$(ip -4 route show default dev wlan0 2>/dev/null | awk '{print $3; exit}')
+    state=$(nmcli -t -g GENERAL.STATE device show wlan0 2>/dev/null)
+    case "$state" in 100*) ;; *) fails=0; continue ;; esac	# only when "connected"
+    [ -n "$gw" ] || { fails=0; continue; }
+    if ping -c 1 -W 3 "$gw" >/dev/null 2>&1; then
+        fails=0
+        continue
+    fi
+    fails=$((fails + 1))
+    if [ "$fails" -ge 3 ]; then
+        echo "no reply from gateway $gw for ~45 s, reconnecting wlan0"
+        nmcli device disconnect wlan0 >/dev/null 2>&1
+        sleep 2
+        nmcli device connect wlan0 >/dev/null 2>&1 && echo "wlan0 reconnected" || echo "reconnect failed"
+        fails=0
+    fi
+done

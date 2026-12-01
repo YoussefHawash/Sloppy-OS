@@ -1,0 +1,12 @@
+[Unit]
+Description=Reconnect SM-T585 Wi-Fi after silent stalls
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+ExecStart=/usr/libexec/gtaxllte-wifi-watchdog
+Restart=always
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target

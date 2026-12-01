@@ -158,47 +158,6 @@ mode `0600`. Environments configured with the old SSH helper need to be paired o
 To replace an expired session, add the environment again with the same name and a fresh
 pairing link.
 
-### Jarvis
-
-Open **Jarvis** from Home. Tap the mic and speak when **Listening** appears. Each tap
-records up to five seconds. Tap again to cancel. Leaving Jarvis or turning off the
-display also cancels the capture. Audio is processed in memory on the tablet.
-
-- “Set a timer for ten minutes” or “cancel the timer.” One timer runs at a time.
-  It keeps counting on other pages and wakes the display with an alert when it finishes.
-- “Dim the screen,” “brighten the screen,” or “set brightness to forty percent.”
-  These adjust the current brightness. Use Settings to save a startup brightness.
-- “Open my notes” shows the first 16 KB of `~/.config/assistant/jarvis-notes.txt` as
-  plain text. Create or update that file separately.
-- “Open Settings,” “open Spotify,” and “go Home” use the existing launcher routes.
-
-The touch controls for timers, brightness, notes and Settings work without audio.
-The tablet's current kernel has sound support disabled. Voice requires an
-audio-enabled kernel and a microphone that appears in `arecord -l`. Spoken
-replies also need a working audio output.
-
-#### Enable offline speech
-
-On the tablet, install `alsa-utils`, `python3-venv`, `curl`, and `unzip`. Install
-`espeak-ng` for spoken confirmations and timer announcements. Run the rest as the
-account that runs `assistant.service`:
-
-```sh
-mkdir -p ~/.config/assistant/jarvis
-cd ~/.config/assistant/jarvis
-python3 -m venv venv
-venv/bin/pip install vosk==0.3.45
-curl -fLO https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
-unzip vosk-model-small-en-us-0.15.zip
-mv vosk-model-small-en-us-0.15 model
-```
-
-Jarvis uses the ALSA `default` capture device. If needed, set
-`DECK_JARVIS_CAPTURE=plughw:CARD=YourDevice,DEV=0` in a systemd service override
-and restart the app. The service account needs access to the audio devices. If
-`/dev/snd` is group-owned by `audio`, add `SupplementaryGroups=audio` to the override.
-Speech playback uses the default output device.
-
 ### Settings
 Three panels: **Display** (brightness, screen-off timeout: 30 s, 1 min, 2 min, 5 min,
 never) · **System** (Wi-Fi network and IP, tap → network list; battery detail, incl.
@@ -459,7 +418,6 @@ sudo systemctl start getty@tty1 gtaxllte-console-keyboard gtaxllte-touchscroll g
 
 ## 8. Known limitations
 - Spotify control needs Premium and an active Spotify device somewhere.
-- The tablet has no working sound card, so it can't play music itself (by design).
 - Terminal: one finger only, no copy/paste, no physical keyboard support yet.
 - Arabic song titles use Noto Sans Arabic; mixed-direction text may not be perfect.
 

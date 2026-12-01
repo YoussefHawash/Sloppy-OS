@@ -8,17 +8,15 @@ import "../assets/fonts/NotoSansArabic-Bold.ttf";
 import "../assets/fonts/DejaVuSansMono.ttf";
 import "../assets/fonts/DejaVuSansMono-Bold.ttf";
 
-import { Theme, Icons, Icon, IconButton, Button, Bar, Panel, Caption, SectionHeader, Led, Toast } from "theme.slint";
+import { Theme, Icons, Icon, IconButton, Button, Bar, Panel, Caption, SectionHeader, Led } from "theme.slint";
 import { SpotifyState, SpotifyPage, NowPlayingCard, Tile, Dev, TrackItem } from "spotify.slint";
 import { TermState, TerminalPage } from "terminal.slint";
-import { JarvisPage, JarvisState, JarvisPhase } from "jarvis.slint";
 import { WifiState, WifiNetwork, WifiPage } from "wifi.slint";
 import { StatsState, StatsPage, Series, ChartData, Stat, Meter, Part, OvTile, CoreLoad, ProcRow } from "stats.slint";
 import { SmartHomeState, SmartHomePage, HomeSwitch, HomeDevice } from "smarthome.slint";
 import { T3State, T3Page, T3Project, T3Thread, T3Msg, T3Env, T3Choice, T3InputOption, T3UsageAccount, T3UsageWindow } from "t3.slint";
 
 export { SpotifyState, Tile, Dev, TrackItem, TermState, StatsState, Series, ChartData, Stat, Meter, Part, OvTile, CoreLoad, ProcRow }
-export { JarvisState, JarvisPhase }
 export { WifiState, WifiNetwork }
 export { SmartHomeState, HomeSwitch, HomeDevice }
 export { T3State, T3Project, T3Thread, T3Msg, T3Env, T3Choice, T3InputOption, T3UsageAccount, T3UsageWindow }
@@ -734,7 +732,6 @@ export component AppWindow inherits Window {
         width: root.width;
         height: root.height - 30px;
         if AppState.current == "home": HomePage { }
-        if AppState.current == "jarvis": JarvisPage { brightness: AppState.brightness; }
         if AppState.current == "terminal": TerminalPage { }
         if AppState.current == "stats": StatsPage { }
         if AppState.current == "smarthome": SmartHomePage { wallpaper: AppState.wallpaper; }
@@ -750,13 +747,6 @@ export component AppWindow inherits Window {
         home => { AppState.open("home"); }
         focus-mode <=> AppState.spotify-focus;
         animate => { AppState.animate(); }
-    }
-    if !boot-splash-visible && JarvisState.timer-done: Toast {
-        width: 280px;
-        x: (root.width - self.width) / 2;
-        y: 42px;
-        text: "Jarvis · Time is up";
-        dismiss => { JarvisState.timer-done = false; }
     }
     if !boot-splash-visible && AppState.power-menu-open: PowerMenu { }
 

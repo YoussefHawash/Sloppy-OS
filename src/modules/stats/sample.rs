@@ -1,10 +1,13 @@
 //! Raw readings from /proc and /sys. Everything here is a cheap file read except
-//! `wifi()` (runs nmcli/ip; call it off the UI thread).
+//! `wifi()` (runs nmcli/ip; call it off the UI thread) and `power()`/`temps()`,
+//! which go through kernel drivers that can block: read those via `DriverReader`.
 
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::mpsc::{Receiver, SyncSender, channel, sync_channel};
+use std::time::Instant;
 
 pub fn read(p: impl AsRef<Path>) -> Option<String> {
     fs::read_to_string(p).ok().map(|s| s.trim().to_string())
@@ -16,6 +19,7 @@ pub fn num<T: FromStr>(p: impl AsRef<Path>) -> Option<T> {
 
 // ---------------------------------------------------------------- sources
 
+#[derive(Clone)]
 pub struct Zone {
     pub name: String,
     pub path: PathBuf,
@@ -24,6 +28,7 @@ pub struct Zone {
 }
 
 /// Where each reading comes from on this device, found once at start.
+#[derive(Clone)]
 pub struct Sources {
     pub ncpu: usize,
     pub net_if: Option<String>,
@@ -388,6 +393,52 @@ pub fn power(src: &Sources) -> Power {
 /// °C per thermal zone (same order as `Sources::zones`).
 pub fn temps(src: &Sources) -> Vec<Option<f32>> {
     src.zones.iter().map(|z| num::<f32>(z.path.join("temp")).map(|t| t / 1000.0)).collect()
+}
+
+pub struct DriverReading {
+    pub at: Instant,
+    pub power: Power,
+    pub temps: Vec<Option<f32>>,
+}
+
+/// Reads `power()` and `temps()` on one worker thread. Those reads go through the
+/// battery, charger and thermal drivers, and a driver can block: the SM5703 fuel
+/// gauge and charger deadlocked each other while charging (2026-12), and that read
+/// on the UI thread froze the app with the screen off, so the power key did nothing.
+/// The UI only takes finished readings and never waits. One request is queued at
+/// most, so a stuck read costs one blocked thread, not a growing pile.
+pub struct DriverReader {
+    request: SyncSender<()>,
+    results: Receiver<DriverReading>,
+}
+
+impl DriverReader {
+    pub fn start(src: Sources) -> Self {
+        let (request, requests) = sync_channel::<()>(1);
+        let (done, results) = channel();
+        std::thread::Builder::new()
+            .name("stats-drivers".into())
+            .spawn(move || {
+                while requests.recv().is_ok() {
+                    let r = DriverReading { power: power(&src), temps: temps(&src), at: Instant::now() };
+                    if done.send(r).is_err() {
+                        break;
+                    }
+                }
+            })
+            .expect("spawn stats-drivers thread");
+        DriverReader { request, results }
+    }
+
+    /// Ask for a new reading (ignored while one is still pending).
+    pub fn request(&self) {
+        let _ = self.request.try_send(());
+    }
+
+    /// The newest reading finished since the last call, if any.
+    pub fn take(&self) -> Option<DriverReading> {
+        self.results.try_iter().last()
+    }
 }
 
 pub struct Fs {

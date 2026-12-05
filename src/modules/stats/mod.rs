@@ -311,8 +311,12 @@ struct Stats {
     last: Counters,
     rates: Rates,
     mem: Mem,
+    /// Reads battery, charger and temperatures off the UI thread.
+    driver: DriverReader,
+    /// Newest reading from `driver` and when it was taken.
     power: Power,
     temps: Vec<Option<f32>>,
+    driver_at: Option<Instant>,
     load: Load,
     short: Short,
     long: Long,
@@ -342,8 +346,10 @@ impl Stats {
             last: Counters::default(),
             rates: Rates::default(),
             mem: mem(),
-            power: power(&src),
-            temps: temps(&src),
+            driver: DriverReader::start(src.clone()),
+            power: Power::default(),
+            temps: vec![None; zones],
+            driver_at: None,
             load: load(),
             short: Short::new(zones),
             long: Long {
@@ -427,16 +433,16 @@ impl Stats {
             self.short.mem.push(self.mem.used() as f32 / t * 100.0);
             self.short.cache.push((self.mem.cached + self.mem.buffers) as f32 / t * 100.0);
         }
-        self.power = power(&self.src);
-        if let Some(c) = self.power.current_ma {
-            self.short.current.push(c);
-            self.current_acc.0 += c as f64;
-            self.current_acc.1 += 1;
-        }
-        self.temps = temps(&self.src);
-        for (r, t) in self.short.temps.iter_mut().zip(&self.temps) {
-            if let Some(t) = t {
-                r.push(*t);
+        if self.driver_values() {
+            if let Some(c) = self.power.current_ma {
+                self.short.current.push(c);
+                self.current_acc.0 += c as f64;
+                self.current_acc.1 += 1;
+            }
+            for (r, t) in self.short.temps.iter_mut().zip(&self.temps) {
+                if let Some(t) = t {
+                    r.push(*t);
+                }
             }
         }
         self.load = load();
@@ -467,19 +473,31 @@ impl Stats {
 
     /// 30 s sample (screen on or off).
     fn slow(&mut self) {
-        let p = power(&self.src);
-        if let Some(l) = p.percent {
-            self.long.level.push(l);
+        self.driver_values();
+        // Only a reading from this period counts: if a driver is stuck, the charts
+        // stop instead of repeating its last value.
+        let recent = self.driver_at.is_some_and(|t| t.elapsed() < SLOW + Duration::from_secs(5));
+        if recent {
+            if let Some(l) = self.power.percent {
+                self.long.level.push(l);
+            }
         }
         let (sum, n) = std::mem::take(&mut self.current_acc);
-        let avg = if n > 0 { Some((sum / n as f64) as f32) } else { p.current_ma };
+        let avg = if n > 0 {
+            Some((sum / n as f64) as f32)
+        } else if recent {
+            self.power.current_ma
+        } else {
+            None
+        };
         if let Some(a) = avg {
             self.long.current.push(a);
         }
-        let t = temps(&self.src);
-        for (r, t) in self.long.temps.iter_mut().zip(&t) {
-            if let Some(t) = t {
-                r.push(*t);
+        if recent {
+            for (r, t) in self.long.temps.iter_mut().zip(&self.temps) {
+                if let Some(t) = t {
+                    r.push(*t);
+                }
             }
         }
         let c = counters(&self.src, false).cpu;
@@ -487,8 +505,22 @@ impl Stats {
             self.long.cpu.push(cpu_use(prev, &c).busy * 100.0);
         }
         self.long_prev = Some(c);
-        self.power = p;
-        self.temps = t;
+    }
+
+    /// Takes the newest battery/charger/temperature reading, if one arrived, and
+    /// asks the reader thread for the next one. True if a new reading arrived.
+    fn driver_values(&mut self) -> bool {
+        let fresh = match self.driver.take() {
+            Some(r) => {
+                self.power = r.power;
+                self.temps = r.temps;
+                self.driver_at = Some(r.at);
+                true
+            }
+            None => false,
+        };
+        self.driver.request();
+        fresh
     }
 
     fn sample_procs(&mut self) {

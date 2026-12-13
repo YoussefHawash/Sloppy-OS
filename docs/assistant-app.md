@@ -180,6 +180,11 @@ All four come from the `gpio-keys` input device (`/dev/input/event0`; codes 116,
 Test without touching the tablet: `ssh tablet assistant key home|volup|voldown|power [hold_ms]`.
 
 ### Screen and power button
+- With [automatic suspend](../deploy/gtaxllte-idle/README.md) enabled, the
+  two-minute countdown starts when the screen goes dark. If the display timeout
+  is **Never**, press **Power** to start it. The tablet stays awake while plugged in.
+- During suspend, press **Power** briefly to wake the tablet. SSH and remote
+  controls are unavailable until Wi-Fi reconnects, which can take 20–30 seconds.
 - Screen turns off after the timeout (default **1 min**). Touching the screen does
   **not** wake it (touches are ignored while it's off); wake it with **Home** or **Power**.
 - **Power button short press** = screen off/on. **Hold ~1.2 s** = power menu

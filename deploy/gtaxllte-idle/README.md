@@ -42,9 +42,18 @@ There were Bluetooth timeouts after the first resume and SDIO messages
 at the second suspend entry. With the controller off during sleep, six
 consecutive RTC tests on the charger completed without HCI command timeouts.
 The last three used the installed systemd hooks. All six wakes were RTC
-interrupts, including a four-minute test. The tests did not verify
-physical key wake or battery-only suspend. The exact point where the previous
+interrupts, including a four-minute test. The exact point where the previous
 kernel hung is unknown.
+
+With the charger unplugged, the tablet suspended for 31 seconds. A short
+physical Power press resumed it and lit the display. The kernel recorded
+GPIO IRQ 54 in /sys/power/pm_wakeup_irq and the RTC alarm counter stayed
+unchanged. Wi-Fi reconnected and Bluetooth returned to its powered state.
+
+A second unplugged test used the two-minute automatic suspend policy.
+The service requested suspend exactly 120 seconds after screen-off. The
+tablet resumed on a test alarm after 36 seconds asleep. The kernel reported
+eight successful suspend cycles and zero failures across both power sources.
 
 ## Build and install
 

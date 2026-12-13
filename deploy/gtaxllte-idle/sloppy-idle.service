@@ -1,0 +1,13 @@
+[Unit]
+Description=Sloppy OS display, removable storage and standby power
+After=assistant.service NetworkManager.service
+ConditionPathExists=/sys/class/backlight/panel/actual_brightness
+
+[Service]
+ExecStartPre=/usr/sbin/modprobe gtaxllte-idle
+ExecStart=/usr/bin/python3 -u /usr/local/libexec/sloppy-idle.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

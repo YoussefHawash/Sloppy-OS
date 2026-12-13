@@ -1,0 +1,9 @@
+#!/bin/sh
+# mmc_host_class_complete schedules a fresh detect on resume. Only pause
+# again when the screen is still dark. The module checks for a card too.
+[ "$1" = post ] || exit 0
+param=/sys/module/gtaxllte_idle/parameters/slot_paused
+[ -e "$param" ] && [ "$(cat "$param")" = Y ] || exit 0
+if [ "$(cat /sys/class/backlight/panel/actual_brightness)" = 0 ]; then
+    echo 1 > "$param"
+fi

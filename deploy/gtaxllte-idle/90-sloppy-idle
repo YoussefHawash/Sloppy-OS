@@ -1,0 +1,7 @@
+#!/bin/sh
+# NetworkManager reapplies the connection profile on reconnect, including wake.
+[ "$1" = wlan0 ] && [ "$2" = up ] || exit 0
+systemctl is-active --quiet sloppy-idle.service || exit 0
+if [ "$(cat /sys/class/backlight/panel/actual_brightness)" = 0 ]; then
+    /usr/sbin/iw dev wlan0 set power_save on
+fi

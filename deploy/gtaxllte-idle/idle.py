@@ -11,7 +11,7 @@ PANEL = Path("/sys/class/backlight/panel/actual_brightness")
 PARAM = Path("/sys/module/gtaxllte_idle/parameters")
 ONLINE = Path("/sys/class/power_supply/sm5703-charger/online")
 WAKE = Path("/sys/bus/platform/devices/gpio-keys/power/wakeup")
-DELAY = int(os.environ.get("SUSPEND_DELAY", "120"))
+DELAY = int(os.environ.get("SUSPEND_DELAY", "0"))
 
 
 def run(*args):

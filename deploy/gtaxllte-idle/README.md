@@ -12,13 +12,31 @@ and DSI command path powered. It restores scanout, rescans the slot and returns
 Wi-Fi to low latency on wake. Insertions into an empty slot while dark are
 detected on wake. A registered card continues to be polled.
 
-After two minutes on battery with the screen dark, enabled GPIO wake and no
-open PCM devices, the service asks systemd to suspend with inhibitor checks.
-The current kernel offers suspend-to-idle. SSH, network controls and background
-tasks are unavailable during suspend. Power and Home are the configured wake
-keys. Charging keeps the tablet available on the network. Set
-`Environment=SUSPEND_DELAY=0` under `[Service]` in a systemd override to keep
-network access on battery too. Positive values set the delay in seconds.
+Automatic suspend is disabled by default. During hardware testing, one RTC
+wake succeeded, but the next suspend did not reliably restore access via
+Power or the backup alarm. The three screen-off controls work independently
+of suspend. For supervised testing, set `Environment=SUSPEND_DELAY=120` in a
+systemd service override to try suspend after two minutes on battery with the
+screen dark, GPIO wake enabled and no open PCM devices. The service asks
+systemd to check inhibitors. The current kernel offers suspend-to-idle.
+SSH, network controls and background tasks are unavailable during suspend.
+
+## Hardware results on 2026-12-13
+
+On battery at zero brightness and 546 MHz, seven fuel-gauge samples taken
+two seconds apart per step averaged 267 mA initially, 220 mA with Wi-Fi
+power saving, 204 mA with empty-slot polling also paused, and 166 mA after
+stopping scanout too. Restoring all controls returned the draw to 260 mA.
+The empty slot's IRQ count stayed unchanged during both paused samples.
+These short measurements include network activity and do not measure
+suspended current or full battery runtime.
+
+The first s2idle cycle woke on the RTC interrupt and reconnected to Wi-Fi.
+The next cycle logged suspend entry and no exit before a forced restart.
+There were Bluetooth timeouts after the first resume and SDIO messages
+at the second suspend entry. The log does not establish which driver, if
+any, caused the hang. Recheck with a serial console before enabling automatic
+suspend for everyday use.
 
 ## Build and install
 

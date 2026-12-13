@@ -33,6 +33,20 @@ class Policy(unittest.TestCase):
                 with patch.object(idle, "run", return_value=result):
                     self.assertFalse(idle.can_suspend())
 
+    def test_disabled_suspend_waits_for_screen_events_only(self):
+        with patch.object(idle.select, "poll") as poll, \
+                patch.object(idle, "DELAY", 0), \
+                patch.object(idle, "apply") as apply, \
+                patch.object(idle, "can_suspend") as check, \
+                patch.object(idle, "run") as run:
+            poll.return_value.poll.side_effect = StopIteration
+            with self.assertRaises(StopIteration):
+                idle.monitor()
+            poll.return_value.poll.assert_called_once_with()
+            apply.assert_called_once_with(True)
+            check.assert_not_called()
+            run.assert_not_called()
+
     def test_wake_cancels_pending_suspend_and_next_dark_period_rearms(self):
         now = 0
         waits = []

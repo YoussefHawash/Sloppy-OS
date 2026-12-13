@@ -9,7 +9,7 @@ test -x /usr/bin/fuser
 test -x /usr/bin/python3
 test "$(modinfo -F vermagic ./gtaxllte-idle.ko | cut -d' ' -f1)" = "$(uname -r)"
 systemctl stop sloppy-idle.service 2>/dev/null || :
-if [ -d /sys/module/gtaxllte_idle ]; then modprobe -r gtaxllte_idle; fi
+if [ -d /sys/module/gtaxllte_idle ]; then rmmod gtaxllte_idle; fi
 install -Dm644 gtaxllte-idle.ko "/lib/modules/$(uname -r)/updates/gtaxllte-idle.ko"
 depmod -a
 install -Dm755 idle.py /usr/local/libexec/sloppy-idle.py

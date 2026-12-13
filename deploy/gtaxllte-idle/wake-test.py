@@ -1,17 +1,16 @@
 #!/usr/bin/python3
-"""One-shot suspend test with a CLOCK_BOOTTIME_ALARM recovery timer."""
+"""Arm a one-shot RTC alarm and exercise the installed suspend hooks."""
 import os
-from pathlib import Path
+import subprocess
 import sys
-import time
 
 seconds = int(sys.argv[1])
-alarm = os.timerfd_create(9)  # CLOCK_BOOTTIME_ALARM
-os.timerfd_settime(alarm, initial=seconds)
-print("armed", seconds, flush=True)
-start = time.clock_gettime(time.CLOCK_BOOTTIME)
-if "awake" in sys.argv:
-    os.read(alarm, 8)
-else:
-    Path("/sys/power/state").write_text("freeze")
-print("elapsed", time.clock_gettime(time.CLOCK_BOOTTIME) - start, flush=True)
+if seconds < 5:
+    raise SystemExit("Allow at least five seconds for the alarm")
+subprocess.run([
+    "systemd-run", "--collect", f"--unit=sloppy-wake-{os.getpid()}",
+    f"--on-active={seconds}s", "--timer-property=WakeSystem=yes",
+    "--timer-property=AccuracySec=1s", "/usr/bin/true",
+], check=True)
+if "awake" not in sys.argv:
+    subprocess.run(["systemctl", "--check-inhibitors=yes", "suspend"], check=True)

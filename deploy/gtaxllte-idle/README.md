@@ -12,14 +12,18 @@ and DSI command path powered. It restores scanout, rescans the slot and returns
 Wi-Fi to low latency on wake. Insertions into an empty slot while dark are
 detected on wake. A registered card continues to be polled.
 
-Automatic suspend is disabled by default. During hardware testing, one RTC
-wake succeeded, but the next suspend did not reliably restore access via
-Power or the backup alarm. The three screen-off controls work independently
-of suspend. For supervised testing, set `Environment=SUSPEND_DELAY=120` in a
-systemd service override to try suspend after two minutes on battery with the
-screen dark, GPIO wake enabled and no open PCM devices. The service asks
-systemd to check inhibitors. The current kernel offers suspend-to-idle.
-SSH, network controls and background tasks are unavailable during suspend.
+The systemd suspend service powers down the QCA UART Bluetooth controller
+before entering s2idle and restores it after resume, including on a failed
+suspend attempt. An already powered-off controller stays off. An active
+Bluetooth connection or failure to confirm power-down aborts suspend.
+Use `systemctl suspend` so these hooks run. Writing /sys/power/state
+directly bypasses them.
+
+Automatic suspend is disabled by default. Set `Environment=SUSPEND_DELAY=120`
+in a [Service] override for sloppy-idle to request suspend after two minutes
+on battery with the screen dark, GPIO wake enabled and no open PCM devices.
+The service asks systemd to check inhibitors. SSH and background tasks are
+unavailable during suspend. Wi-Fi can take another 20–30 seconds to reconnect.
 
 ## Hardware results on 2026-12-13
 
@@ -31,12 +35,15 @@ The empty slot's IRQ count stayed unchanged during both paused samples.
 These short measurements include network activity and do not measure
 suspended current or full battery runtime.
 
-The first s2idle cycle woke on the RTC interrupt and reconnected to Wi-Fi.
+Before the Bluetooth change, the first s2idle cycle woke on the RTC
+interrupt and reconnected to Wi-Fi.
 The next cycle logged suspend entry and no exit before a forced restart.
 There were Bluetooth timeouts after the first resume and SDIO messages
-at the second suspend entry. The log does not establish which driver, if
-any, caused the hang. Recheck with a serial console before enabling automatic
-suspend for everyday use.
+at the second suspend entry. With the controller off during sleep, five
+consecutive RTC tests on the charger completed without HCI command timeouts.
+The last two used the installed systemd hooks. The tests did not verify
+physical key wake or battery-only suspend. The exact point where the previous
+kernel hung is unknown.
 
 ## Build and install
 
@@ -50,7 +57,7 @@ KERNEL_OBJ to override the build directory. The temporary build uses its
 python3 -m unittest -v
 ssh tablet 'mkdir -p -m700 ~/sloppy-idle-test'
 scp gtaxllte-idle.ko idle.py install.sh sloppy-idle.service 90-sloppy-idle \
-    sloppy-resume wake-test.py tablet:sloppy-idle-test/
+    sloppy-resume wake-test.py suspend_radio.py 50-sloppy-radio.conf tablet:sloppy-idle-test/
 ssh -t tablet 'cd ~/sloppy-idle-test && sudo sh install.sh'
 ```
 
@@ -64,15 +71,17 @@ for actual suspend entry and exit. Compare unplugged current_now readings
 after the transitions settle.
 
 For supervised testing only, `sudo python3 wake-test.py 5 awake` tests the
-alarm while awake. `sudo python3 wake-test.py 20` requests one kernel freeze
-with a wake alarm. Have physical access for recovery in case resume fails.
-The direct kernel test bypasses systemd sleep hooks and inhibitors.
+alarm while awake. Check the transient sloppy-wake timer in the journal.
+`sudo python3 wake-test.py 30` schedules a backup alarm and asks systemd
+to suspend. Have physical access for recovery in case resume fails.
 
 To roll back on the tablet, run:
 
 ```sh
 sudo systemctl disable --now sloppy-idle.service
 sudo modprobe -r gtaxllte_idle
+sudo rm -f /etc/systemd/system/systemd-suspend.service.d/50-sloppy-radio.conf
+sudo systemctl daemon-reload
 ```
 
 The inactive dispatcher and sleep hook do nothing with the module unloaded.

@@ -39,9 +39,10 @@ Before the Bluetooth change, the first s2idle cycle woke on the RTC
 interrupt and reconnected to Wi-Fi.
 The next cycle logged suspend entry and no exit before a forced restart.
 There were Bluetooth timeouts after the first resume and SDIO messages
-at the second suspend entry. With the controller off during sleep, five
+at the second suspend entry. With the controller off during sleep, six
 consecutive RTC tests on the charger completed without HCI command timeouts.
-The last two used the installed systemd hooks. The tests did not verify
+The last three used the installed systemd hooks. All six wakes were RTC
+interrupts, including a four-minute test. The tests did not verify
 physical key wake or battery-only suspend. The exact point where the previous
 kernel hung is unknown.
 

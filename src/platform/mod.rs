@@ -192,6 +192,11 @@ impl FbPlatform {
                 w.dispatch_event(WindowEvent::PointerMoved { position: pos(x, y) });
                 w.dispatch_event(WindowEvent::PointerPressed { position: pos(x, y), button: PointerEventButton::Left });
             }
+            Touch::Pinch(x, y, span) => {
+                let center = pos(x, y);
+                touch::pinch(center.x, center.y, span / self.scale);
+            }
+            Touch::PinchEnd => touch::pinch(0., 0., 0.),
             Touch::Move(x, y) => w.dispatch_event(WindowEvent::PointerMoved { position: pos(x, y) }),
             Touch::Up(x, y) => {
                 w.dispatch_event(WindowEvent::PointerReleased { position: pos(x, y), button: PointerEventButton::Left });

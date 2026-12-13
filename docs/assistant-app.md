@@ -160,27 +160,43 @@ pairing link.
 
 ### PDF Review
 
-Open **PDF Review** on the home screen. The two-page **Review guide.pdf**
-is a practice document. The library also lists PDFs in `~/Documents` and
-its subfolders, ordered by recent use or modification.
+Open **PDF Review** on the home screen. The library shows each PDF's first
+page. **All PDFs** lists `~/Documents` and its subfolders, ordered by recent
+use or modification, plus the two-page **Review guide.pdf** practice
+document. **Taildrop** lists only `~/Documents/Taildrop`.
 
-Send a file over Wi-Fi from the computer with the tablet SSH alias.
+Send a PDF with Taildrop from any device on the tailnet, then tap
+**Refresh**. Opening the library, either view or **Refresh** runs
+`tailscale file get --conflict=rename ~/Documents/Taildrop`. This needs the
+assistant user to be the Tailscale operator (`tailscale set --operator=theta`).
+A name conflict gets a new name instead of overwriting a file. From the
+computer, the SSH alias also works:
 
 ```sh
 scripts/send-pdf.sh "Lecture 1.pdf" "Reading list.pdf"
 ```
 
-Tap **Refresh library**. The transfer command refuses to overwrite files.
+The transfer command refuses to overwrite files. The bin on a cover moves
+the PDF and its review to **Trash** after a confirmation. Trash can
+restore a file to its old path with its notes, or delete it permanently.
+Deleted files live in `~/.local/share/assistant/pdf/trash`. A file that
+changed since the library loaded is never deleted; refresh first.
+
 Use **Pan** to swipe horizontally between fitted pages or drag a zoomed
-page. Tap the page number to jump. **Fit** shows a whole page and **Width**
-fills the reading area. Search highlights matching text on a page and
-**Next hit** cycles through matching pages. Image-only scans need OCR before
-text search will work. Password-protected files must be unlocked first.
+page. Pinch with two fingers to zoom up to 6×. The point between your
+fingers stays in place. A pinch never draws, taps or turns the page. Tap
+the page in **Pan** mode, or use the full-screen button, to hide the status
+bar and both toolbars. Tap again to bring them back. Swipes still turn pages
+in full screen, and a small page counter appears briefly. Tap the page
+number to jump. **Fit** shows a whole page and **Width** fills the reading
+area. Search highlights matching text on a page and **Next** cycles through
+matching pages. Image-only scans need OCR before text search will work.
+Password-protected files must be unlocked first.
 
 Use **Pen** or **Highlight** to draw with one finger. Tap a stroke with
 **Erase** to remove it. **Undo** reverses recent drawing changes on this
-page. **Note** edits one comment per page. **Bookmark** toggles a saved
-page and **Saved** lists bookmarks. The app remembers the last page,
+page. **Note** edits one comment per page. The bookmark button toggles a
+saved page and the list button shows saved pages. The app remembers the last page,
 strokes, comments and bookmarks in `~/.local/share/assistant/pdf`. Keep
 the source at its original path to resume the same review.
 
@@ -191,8 +207,11 @@ matches stay in the app. Retrieve copies from the computer with
 
 The Rust binary embeds a Python worker that uses Debian's
 `python3-pymupdf` package. It runs as the assistant user, caches at most
-two page images, and exits when leaving PDF Review. Run
-`python3 src/modules/pdf/test_worker.py` with PyMuPDF installed to test it.
+two page images and the library covers, and exits when leaving PDF Review.
+Run `python3 src/modules/pdf/test_worker.py` with PyMuPDF installed to test
+it. Each stroke is drawn only over its own bounding box. Slint's software
+renderer allocates a mask as large as a path element, which for a full
+page at 6× zoom would cost tens of megabytes per stroke.
 
 ### Settings
 Three panels: **Display** (brightness, screen-off timeout: 30 s, 1 min, 2 min, 5 min,
@@ -301,7 +320,7 @@ Test without touching the tablet: `ssh tablet assistant key home|volup|voldown|p
 | `src/modules/t3/mod.rs` | T3 Code remote: environment picker, polling, Markdown → text |
 | `src/preview.rs` | Headless PC preview: renders the app to PNGs with scripted taps |
 | `src/modules/stats/` | `sample.rs` /proc + /sys readers · `mod.rs` history, chart paths, UI glue |
-| `src/devtools.rs` | `tap`, `swipe`, `screenshot`, `term-test` |
+| `src/devtools.rs` | `tap`, `swipe`, `pinch`, `screenshot`, `term-test` |
 | `ui/app.slint` | Window, status bar, Home, Settings, power menu |
 | `ui/spotify.slint` | Full-screen Spotify page, library grid, playlist view, device picker, home card |
 | `ui/terminal.slint` | Terminal page + on-screen keyboard |
@@ -392,6 +411,7 @@ scripts/deploy.sh          # installs deck-config.json as the tablet's spotify.j
 ```sh
 ssh tablet assistant tap 120 360             # tap at UI coordinates (960×600)
 ssh tablet assistant swipe 700 520 700 200   # drag
+ssh tablet assistant pinch 480 320 120 420   # two fingers spreading from 120 to 420 apart
 ssh tablet assistant screenshot /tmp/s.png   # upright PNG (half size)
 ```
 

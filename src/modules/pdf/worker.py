@@ -1,4 +1,6 @@
 """Local PDF engine. One JSON line per reply, then width * height * 3 RGB bytes."""
+import base64
+import subprocess
 import hashlib
 import json
 import os
@@ -61,28 +63,145 @@ class Review:
         self.doc = None
         self.files = []
         self.cache = {}
+        self.covers = {}
+        self.section = "library"
 
-    def library(self):
+    @staticmethod
+    def receive():
+        if os.environ.get("SLOPPY_PDF_PREVIEW"):
+            return ""
+        inbox = ROOT / "Taildrop"
+        if inbox.is_symlink():
+            return "Taildrop needs a local folder"
+        try:
+            inbox.mkdir(mode=0o700, exist_ok=True)
+            result = subprocess.run(["tailscale", "file", "get", "--conflict=rename", str(inbox)],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=25)
+            return "" if result.returncode == 0 else "Could not check Taildrop"
+        except FileNotFoundError:
+            return ""
+        except (OSError, subprocess.TimeoutExpired):
+            return "Taildrop unavailable. Try Refresh again."
+
+    @staticmethod
+    def identity(path):
+        stat = path.stat()
+        return stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size
+
+    def library(self, section="library", receive=False):
         if self.doc:
             self.doc.close()
         self.doc = None
         self.cache.clear()
         ROOT.mkdir(parents=True, exist_ok=True)
-        guide()
-        paths = [p for p in ROOT.rglob("*") if p.suffix.lower() == ".pdf"
-                 and p.is_file() and not p.is_symlink()]
-        def recent(p):
-            return max(self.record(p).stat().st_mtime if self.record(p).exists() else 0,
-                       p.stat().st_mtime)
-        self.files = sorted(paths, key=recent, reverse=True) + [GUIDE]
-        return {"files": [str(p.relative_to(ROOT)) for p in self.files[:-1]] +
-                ["Review guide.pdf"], "library": True}
+        message = self.receive() if receive else ""
+        self.section = section
+        trash = DATA / "trash"
+        self.files = []
+        names = []
+        if section == "trash":
+            for item in sorted(trash.glob("*/file.pdf"), reverse=True):
+                try:
+                    if item.is_file() and not item.is_symlink():
+                        names.append((item.parent / "name").read_text())
+                        self.files.append(item)
+                except (OSError, UnicodeError):
+                    pass  # A damaged entry must not hide the rest of the Trash.
+        else:
+            if not (DATA / "guide-hidden").exists():
+                guide()
+            folder = ROOT / "Taildrop" if section == "taildrop" else ROOT
+            paths = [p for p in folder.rglob("*") if p.suffix.lower() == ".pdf"
+                     and p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(ROOT.resolve())]
+            def recent(p):
+                return max(self.record(p).stat().st_mtime if self.record(p).exists() else 0,
+                           p.stat().st_mtime)
+            self.files = sorted(paths, key=recent, reverse=True)
+            names = [str(p.relative_to(ROOT)) for p in self.files]
+            if section == "library" and GUIDE.exists():
+                self.files.append(GUIDE)
+                names.append(GUIDE.name)
+        self.identities = [self.identity(p) for p in self.files]
+        cards = []
+        covers = {}
+        for i, (name, path, identity) in enumerate(zip(names, self.files, self.identities)):
+            folder = str(Path(name).parent)
+            source = "Guide" if path == GUIDE else ("Documents" if folder == "." else folder)
+            card = dict(name=Path(name).stem, source=source, full=name, cover="", pages=0)
+            # Limit preview memory for very large libraries.
+            if i < 36:
+                key = (path, identity)
+                covers[key] = self.covers.get(key) or self.cover(path)
+                card.update(covers[key])
+            cards.append(card)
+        self.covers = covers
+        return dict(files=names, cards=cards, library=True, section=section, message=message)
+
+    @staticmethod
+    def cover(path):
+        try:
+            with pdf.open(path) as doc:
+                page = doc[0]
+                scale = min(400/page.rect.width, 300/page.rect.height)
+                pix = page.get_pixmap(matrix=pdf.Matrix(scale, scale), colorspace=pdf.csRGB, alpha=False)
+                return dict(pages=len(doc), cover=base64.b64encode(pix.tobytes("jpeg", jpg_quality=82)).decode())
+        except Exception:
+            return dict(pages=0, cover="")  # A malformed or locked document must still be removable.
+
+    def manage(self, op, index):
+        if self.doc or not 0 <= index < len(self.files):
+            raise ValueError("Refresh the library first.")
+        path = self.files[index]
+        if path.is_symlink() or self.identity(path) != self.identities[index]:
+            raise ValueError("The file changed. Refresh before continuing.")
+        if op == "delete" and self.section != "trash":
+            if path != GUIDE and not path.resolve().is_relative_to(ROOT.resolve()):
+                raise ValueError("File outside Documents")
+            trash = DATA / "trash"
+            trash.mkdir(parents=True, exist_ok=True, mode=0o700)
+            entry = trash / str(time.time_ns())
+            entry.mkdir(mode=0o700)
+            (entry / "name").write_text(GUIDE.name if path == GUIDE else str(path.relative_to(ROOT)))
+            if path == GUIDE:
+                (entry / "guide").touch()
+                (DATA / "guide-hidden").touch()
+            path.rename(entry / "file.pdf")
+            record = self.record(path)
+            if record.exists():
+                record.rename(entry / "review")
+        elif self.section == "trash" and op in ("restore", "purge"):
+            entry = path.parent
+            if entry.parent != DATA / "trash" or entry.is_symlink():
+                raise ValueError("Invalid trash entry")
+            if op == "restore":
+                is_guide = (entry / "guide").exists()
+                dest = GUIDE if is_guide else ROOT / (entry / "name").read_text()
+                if not is_guide and not dest.resolve().is_relative_to(ROOT.resolve()):
+                    raise ValueError("Invalid restore location")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                record = self.record(dest)
+                if dest.exists() or record.exists():
+                    raise ValueError("That name is already in use. Move the other file first.")
+                os.link(path, dest)
+                if (entry / "review").exists():
+                    (entry / "review").rename(record)
+                if is_guide:
+                    (DATA / "guide-hidden").unlink(missing_ok=True)
+            path.unlink()
+            for part in ("name", "guide", "review"):
+                (entry / part).unlink(missing_ok=True)
+            entry.rmdir()
+        else:
+            raise ValueError("Invalid library action")
+        return self.library(self.section)
 
     @staticmethod
     def record(path):
         return DATA / (hashlib.sha256(os.fsencode(path)).hexdigest() + ".json")
 
     def open(self, index):
+        if self.section == "trash":
+            raise ValueError("Restore this PDF first.")
         path = self.files[index]
         doc = pdf.open(path)
         if not doc.is_pdf or doc.needs_pass or not len(doc):
@@ -148,8 +267,10 @@ class Review:
 
     def handle(self, request):
         op, arg = request["op"], request.get("arg", "")
-        if op == "library":
-            return self.library(), b""
+        if op in ("library", "taildrop", "trash"):
+            return self.library(op, receive=op != "trash"), b""
+        if op in ("delete", "restore", "purge"):
+            return self.manage(op, int(arg)), b""
         if op == "open":
             self.open(int(arg))
         if not self.doc:

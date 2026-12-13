@@ -1,9 +1,10 @@
 //! A single unprivileged MuPDF worker owns the document. Only the current
 //! image crosses onto Slint's UI thread. Drawing previews are local.
-use crate::{AppState, AppWindow, PdfHit, PdfMark, PdfState};
+use crate::{AppState, AppWindow, PdfCard, PdfHit, PdfMark, PdfState};
+use base64::Engine;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use slint::{ComponentHandle, ModelRc, SharedString};
+use slint::{ComponentHandle, ModelRc};
 use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -16,12 +17,22 @@ struct Mark {
     points: Vec<[f32; 2]>,
 }
 
+#[derive(Deserialize)]
+struct Card {
+    name: String,
+    full: String,
+    source: String,
+    pages: i32,
+    cover: String,
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Reply {
     error: String,
     library: bool,
-    files: Vec<String>,
+    section: String,
+    cards: Vec<Card>,
     title: String,
     width: u32,
     height: u32,
@@ -42,7 +53,11 @@ struct Worker(Child, BufReader<ChildStdout>);
 
 impl Worker {
     fn start() -> io::Result<Self> {
-        let mut child = Command::new("python3")
+        let mut command = Command::new("python3");
+        if std::env::args().nth(1).as_deref() == Some("preview") {
+            command.env("SLOPPY_PDF_PREVIEW", "1");
+        }
+        let mut child = command
             .args(["-I", "-c", include_str!("worker.py")])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -74,35 +89,76 @@ impl Drop for Worker {
     }
 }
 
-fn path(points: &[[f32; 2]]) -> SharedString {
-    let mut out = String::new();
-    for (i, [x, y]) in points.iter().enumerate() {
+/// A stroke in page units (0..1000) plus its bounding box (0..1). The UI sizes each
+/// stroke to its box: the software renderer allocates a mask as large as the path
+/// element, which for a full page at 6x zoom is tens of megabytes per stroke.
+fn mark(points: &[[f32; 2]], highlight: bool) -> PdfMark {
+    let mut line = String::new();
+    let (mut left, mut top, mut right, mut bottom) = (1f32, 1f32, 0f32, 0f32);
+    for (i, &[x, y]) in points.iter().enumerate() {
         let cmd = if i == 0 { 'M' } else { 'L' };
-        let _ = write!(out, "{cmd}{:.1} {:.1}", x * 1000., y * 1000.);
+        let _ = write!(line, "{cmd}{:.1} {:.1}", x * 1000., y * 1000.);
+        (left, top) = (left.min(x), top.min(y));
+        (right, bottom) = (right.max(x), bottom.max(y));
     }
-    out.into()
+    if points.is_empty() {
+        return PdfMark::default();
+    }
+    PdfMark {
+        line: line.into(),
+        highlight,
+        left,
+        top,
+        w: right - left,
+        h: bottom - top,
+    }
 }
 
 fn show(ui: &AppWindow, reply: Reply) {
     let state = ui.global::<PdfState>();
     state.set_busy(false);
-    state.set_preview("".into());
+    state.set_preview(PdfMark::default());
     if !reply.error.is_empty() {
+        state.set_failed(true);
         state.set_message(reply.error.into());
         return;
     }
+    state.set_failed(false);
     state.set_message(reply.message.into());
     state.set_library(reply.library);
     if reply.library {
         state.set_picture(Default::default());
-        state.set_files(ModelRc::from(
-            reply
-                .files
-                .into_iter()
-                .map(SharedString::from)
-                .collect::<Vec<_>>()
-                .as_slice(),
-        ));
+        state.set_fullscreen(false);
+        state.set_section(reply.section.into());
+        let cards: Vec<_> = reply
+            .cards
+            .into_iter()
+            .map(|card| {
+                let cover = base64::engine::general_purpose::STANDARD
+                    .decode(card.cover)
+                    .ok()
+                    .and_then(|bytes| image::load_from_memory(&bytes).ok())
+                    .map(|image| {
+                        let img = image.to_rgb8();
+                        slint::Image::from_rgb8(
+                            slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
+                                img.as_raw(),
+                                img.width(),
+                                img.height(),
+                            ),
+                        )
+                    })
+                    .unwrap_or_default();
+                PdfCard {
+                    name: card.name.into(),
+                    full: card.full.into(),
+                    source: card.source.into(),
+                    pages: card.pages,
+                    cover,
+                }
+            })
+            .collect();
+        state.set_cards(ModelRc::from(cards.as_slice()));
         return;
     }
     if !reply.rgb.is_empty() {
@@ -127,10 +183,7 @@ fn show(ui: &AppWindow, reply: Reply) {
     let marks: Vec<_> = reply
         .marks
         .iter()
-        .map(|m| PdfMark {
-            line: path(&m.points),
-            highlight: m.tool == "highlight",
-        })
+        .map(|m| mark(&m.points, m.tool == "highlight"))
         .collect();
     state.set_marks(ModelRc::from(marks.as_slice()));
     let hits: Vec<_> = reply
@@ -175,6 +228,26 @@ pub fn init(ui: &AppWindow) {
     });
     let state = ui.global::<PdfState>();
     let weak = ui.as_weak();
+    let pinch_window = ui.as_weak();
+    crate::platform::touch::on_pinch(move |x, y, span| {
+        let Some(ui) = pinch_window.upgrade() else {
+            return;
+        };
+        if ui.global::<AppState>().get_current() != "pdf" {
+            return;
+        }
+        let pdf = ui.global::<PdfState>();
+        if pdf.get_library() {
+            return;
+        }
+        pdf.set_pinch_x(x);
+        pdf.set_pinch_y(y);
+        pdf.set_pinch_span(span);
+        if span > 0.0 {
+            pdf.set_preview(PdfMark::default());
+        }
+        pdf.set_pinch_tick(pdf.get_pinch_tick().wrapping_add(1));
+    });
     let close = tx.clone();
     let window = ui.as_weak();
     state.on_close(move || {
@@ -182,8 +255,10 @@ pub fn init(ui: &AppWindow) {
             let state = ui.global::<PdfState>();
             state.set_picture(Default::default());
             state.set_library(true);
+            state.set_fullscreen(false);
+            state.set_cards(Default::default());
             state.set_marks(Default::default());
-            state.set_preview("".into());
+            state.set_preview(PdfMark::default());
             state.set_busy(false);
         }
         let _ = close.send(Value::Null);
@@ -215,7 +290,7 @@ pub fn init(ui: &AppWindow) {
         }
         if pdf.get_busy() || event == "cancel" {
             line.clear();
-            pdf.set_preview("".into());
+            pdf.set_preview(PdfMark::default());
             return;
         }
         let p = [x.clamp(0., 1.), y.clamp(0., 1.)];
@@ -226,7 +301,7 @@ pub fn init(ui: &AppWindow) {
             line.push(p);
         }
         if tool != "erase" {
-            pdf.set_preview(path(&line));
+            pdf.set_preview(mark(&line, tool == "highlight"));
         }
         if event == "end" {
             pdf.set_busy(true);
@@ -234,4 +309,16 @@ pub fn init(ui: &AppWindow) {
             line.clear();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn stroke_box_covers_its_points() {
+        let m = super::mark(&[[0.2, 0.5], [0.6, 0.4], [0.3, 0.7]], true);
+        assert_eq!(m.line.as_str(), "M200.0 500.0L600.0 400.0L300.0 700.0");
+        assert_eq!((m.left, m.top, m.highlight), (0.2, 0.4, true));
+        assert!((m.w - 0.4).abs() < 1e-6 && (m.h - 0.3).abs() < 1e-6);
+        assert!(super::mark(&[], false).line.is_empty());
+    }
 }

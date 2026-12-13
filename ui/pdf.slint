@@ -1,13 +1,21 @@
-import { Theme, Icons, Icon } from "theme.slint";
+import { Theme, Icons, Icon, Button, Panel, Caption, SectionHeader, Tag, Toast, Led } from "theme.slint";
 import { T3Keyboard } from "t3-keyboard.slint";
 
-export struct PdfMark { line: string, highlight: bool }
+export struct PdfCard { name: string, full: string, source: string, cover: image, pages: int }
+// `line` is in page units (0..1000); left/top/w/h is its bounding box (0..1).
+export struct PdfMark { line: string, highlight: bool, left: float, top: float, w: float, h: float }
 export struct PdfHit { left: float, top: float, w: float, h: float }
 
 export global PdfState {
     in property <bool> library: true;
     in property <bool> busy;
-    in property <[string]> files;
+    in property <[PdfCard]> cards;
+    in property <string> section: "library";
+    in-out property <bool> fullscreen;
+    in property <float> pinch-x;
+    in property <float> pinch-y;
+    in property <float> pinch-span;
+    in property <int> pinch-tick;
     in property <image> picture;
     in property <float> ratio: 1;
     in property <int> revision;
@@ -20,92 +28,392 @@ export global PdfState {
     in property <string> query;
     in property <[PdfMark]> marks;
     in property <[PdfHit]> hits;
-    in property <string> preview;
+    in property <PdfMark> preview;
     in property <bool> can-undo;
     in-out property <string> message;
+    in property <bool> failed;
     pure callback pop(string) -> string;
     callback action(string, string);
     callback close();
     callback draw(string, string, float, float);
 }
 
-component Key inherits Rectangle {
+// Material Design (Apache 2.0) and Material Design Icons (Apache 2.0) paths, 24x24.
+global Glyph {
+    out property <string> pdf: "M20 2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8.5 7.5c0 .83-.67 1.5-1.5 1.5H9v2H7.5V7H10c.83 0 1.5.67 1.5 1.5v1zm5 2c0 .83-.67 1.5-1.5 1.5h-2.5V7H15c.83 0 1.5.67 1.5 1.5v3zm4-3H19v1h1.5V11H19v2h-1.5V7h3v1.5zM9 9.5h1v-1H9v1zM4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm10 5.5h1v-3h-1v3z";
+    out property <string> books: "M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-1 9H9V9h10v2zm-4 4H9v-2h6v2zm4-8H9V5h10v2z";
+    out property <string> trash: "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z";
+    out property <string> purge: "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zm2.46-7.12 1.41-1.41L12 12.59l2.12-2.12 1.41 1.41L13.41 14l2.12 2.12-1.41 1.41L12 15.41l-2.12 2.12-1.41-1.41L10.59 14l-2.13-2.12zM15.5 4l-1-1h-5l-1 1H5v2h14V4z";
+    out property <string> restore: "M19 4h-3.5l-1-1h-5l-1 1H5v2h14zM6 7v12c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6zm8 7v4h-4v-4H8l4-4 4 4h-2z";
+    out property <string> page: "M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z";
+    out property <string> chevron-left: "M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z";
+    out property <string> chevron-right: "M8.59 16.59 10 18l6-6-6-6-1.41 1.41L13.17 12z";
+    out property <string> search: "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z";
+    out property <string> bookmark: "M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2z";
+    out property <string> bookmark-off: "M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2zm0 15-5-2.18L7 18V5h10v13z";
+    out property <string> list: "M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z";
+    out property <string> note: "M21.99 4c0-1.1-.89-2-1.99-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14l4 4-.01-18zM18 14H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z";
+    out property <string> export: "M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67 2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2z";
+    out property <string> undo: "M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z";
+    out property <string> pan: "M23 5.5V20c0 2.2-1.8 4-4 4h-7.3c-1.08 0-2.1-.43-2.85-1.19L1 14.83s1.26-1.23 1.3-1.25c.22-.19.49-.29.79-.29.22 0 .42.06.6.16.04.01 4.31 2.46 4.31 2.46V4c0-.83.67-1.5 1.5-1.5S11 3.17 11 4v7h1V1.5c0-.83.67-1.5 1.5-1.5S15 .67 15 1.5V11h1V2.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5V11h1V5.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5z";
+    out property <string> pen: "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z";
+    out property <string> marker: "M18.5 1.15c-.53 0-1.04.19-1.43.58l-5.81 5.82 5.65 5.65 5.82-5.81c.77-.78.77-2.04 0-2.83l-2.84-2.83c-.39-.39-.89-.58-1.39-.58M10.3 8.5l-5.96 5.96c-.78.78-.78 2.04.02 2.85C3.14 18.54 1.9 19.77.67 21h5.66l.86-.86c.78.76 2.03.75 2.81-.02l5.95-5.96";
+    out property <string> eraser: "M16.24 3.56l4.95 4.94c.78.79.78 2.05 0 2.84L12 20.53a4.008 4.008 0 0 1-5.66 0L2.81 17c-.78-.79-.78-2.05 0-2.84l10.6-10.6c.79-.78 2.05-.78 2.83 0M4.22 15.58l3.54 3.53c.78.79 2.04.79 2.83 0l3.53-3.53-4.95-4.95-4.95 4.95z";
+}
+
+// Tool colours. Pen and highlight match the ink drawn on the page.
+global Ink {
+    out property <color> pen: #7aa7ff;
+    out property <color> highlight: Theme.warn;
+    out property <color> erase: #ff8d8f;
+    out property <color> module: #f2555a;
+}
+
+// Square-ish toolbar button: icon only, label only, or both.
+component Tool inherits Rectangle {
+    in property <string> icon;
     in property <string> label;
     in property <bool> active;
     in property <bool> available: true;
-    in property <color> tone: #a6ecdc;
+    in property <bool> mono;
+    in property <color> tone: Theme.accent;
     callback tap();
     height: 38px;
     border-radius: 9px;
-    background: touch.pressed ? #354454 : active ? tone : #212b38;
-    opacity: available ? 1 : 0.42;
-    Text {
+    border-width: 1px;
+    border-color: root.active ? root.tone.with-alpha(0.55) : Theme.line-hi;
+    background: touch.pressed ? Theme.pressed : root.active ? root.tone.with-alpha(0.16) : Theme.surface;
+    opacity: root.available ? 1 : 0.35;
+    property <color> ink: root.active ? root.tone : Theme.text;
+    if root.label == "": Icon {
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        width: 20px; height: 20px; d: root.icon; fill: root.ink;
+    }
+    if root.label != "" && root.icon != "": Icon {
+        x: 11px; y: (parent.height - self.height) / 2;
+        width: 18px; height: 18px; d: root.icon; fill: root.ink;
+    }
+    if root.label != "": Text {
+        x: root.icon != "" ? 36px : 4px;
+        width: parent.width - self.x - (root.icon != "" ? 10px : 4px);
+        height: parent.height;
         text: root.label;
-        color: root.active ? #0b2425 : Theme.text;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        font-size: 14px;
+        color: root.ink;
+        font-family: root.mono ? Theme.mono : "";
+        font-size: root.mono ? 13px : 14px;
         font-weight: 600;
+        horizontal-alignment: root.icon != "" ? left : center;
+        vertical-alignment: center;
         overflow: elide;
     }
     touch := TouchArea { enabled: root.available && !PdfState.busy; clicked => { root.tap(); } }
 }
 
-component Library inherits Rectangle {
-    background: #101720;
-    Rectangle {
-        x: 20px; y: 20px; width: 250px; height: parent.height - 40px;
-        background: #18353a; border-radius: 20px;
-        Rectangle {
-            x: 25px; y: 30px; width: 48px; height: 54px;
-            border-radius: 8px; background: #a6ecdc;
-            for i in 3: Rectangle { x: 10px; y: 15px + i*10px; width: i == 2 ? 19px : 28px; height: 3px; background: #18353a; }
-        }
-        Text { x: 25px; y: 109px; text: "PDF Review"; font-size: 31px; font-weight: 700; color: white; }
-        Text { x: 25px; y: 166px; width: 201px; wrap: word-wrap; text: "Write on the page, save a thought or mark a place to revisit."; font-size: 16px; color: #c1dedc; }
-        Text { x: 25px; y: parent.height - 184px; text: "ADD DOCUMENTS"; font-size: 12px; font-weight: 700; letter-spacing: 1px; color: #a6ecdc; }
-        Text { x: 25px; y: parent.height - 151px; width: 200px; wrap: word-wrap; text: "Copy PDFs to ~/Documents over SSH, then refresh."; font-size: 15px; color: #dcebea; }
-        Key { x: 24px; y: parent.height - 66px; width: 202px; active: true; label: "Refresh library"; tap => { PdfState.action("library", ""); } }
+component Divider inherits Rectangle {
+    width: 13px;
+    Rectangle { x: 6px; y: 7px; width: 1px; height: parent.height - 14px; background: Theme.line-hi; }
+}
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <string> mode;
+    in property <string> glyph;
+    property <bool> selected: PdfState.section == root.mode;
+    height: 44px;
+    border-radius: 10px;
+    border-width: root.selected ? 1px : 0px;
+    border-color: Theme.line-hi;
+    background: area.pressed ? Theme.pressed : root.selected ? Theme.surface-hi : transparent;
+    if root.selected: Rectangle {
+        x: 0; y: 13px; width: 3px; height: parent.height - 26px; border-radius: 1px; background: Theme.accent;
     }
-    Text { x: 302px; y: 35px; text: "Documents"; font-size: 25px; font-weight: 700; color: Theme.text; }
-    Text { x: parent.width - self.width - 31px; y: 45px; text: "Recent first"; color: Theme.muted; font-size: 14px; }
-    Flickable {
-        x: 296px; y: 83px; width: parent.width - self.x - 22px; height: parent.height - self.y - 20px;
-        content-height: max(self.height, PdfState.files.length * 76px);
-        content-width: self.width;
-        for name[i] in PdfState.files: Rectangle {
-            y: i * 76px; height: 68px; width: parent.width; border-radius: 12px;
-            background: area.pressed ? #334251 : #1b2531;
-            Rectangle {
-                x: 16px; y: 13px; width: 34px; height: 42px; border-radius: 5px; background: #ffb9ad;
-                Text { text: "PDF"; font-size: 12px; color: #67201a; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+    Icon {
+        x: 16px; y: (parent.height - self.height) / 2; width: 20px; height: 20px;
+        d: root.glyph; fill: root.selected ? Theme.accent : Theme.muted;
+    }
+    Text {
+        x: 48px; height: parent.height; text: root.label;
+        color: root.selected ? Theme.text : Theme.muted;
+        font-size: 15px; font-weight: 600; vertical-alignment: center;
+    }
+    area := TouchArea { enabled: !PdfState.busy; clicked => { PdfState.action(root.mode, ""); } }
+}
+
+component DocCard inherits Rectangle {
+    in property <PdfCard> card;
+    in property <bool> trash;
+    in property <color> tone;
+    callback open();
+    callback remove();
+    callback restore();
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: area.pressed ? Theme.accent.with-alpha(0.6) : Theme.line;
+    background: area.pressed ? Theme.surface-hi : Theme.surface;
+    property <length> well: self.height - 70px;
+    area := TouchArea { enabled: !PdfState.busy && !root.trash; clicked => { root.open(); } }
+    Rectangle {
+        x: 6px; y: 6px; width: parent.width - 12px; height: root.well;
+        border-radius: 8px; background: #0c1016; clip: true;
+        // The first page, contained and framed like a sheet of paper.
+        property <float> aspect: root.card.pages > 0 ? root.card.cover.width / max(1, root.card.cover.height) : 0.72;
+        property <length> sheet-h: min(self.height - 22px, (self.width - 22px) / self.aspect);
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: parent.sheet-h * parent.aspect + 2px;
+            height: parent.sheet-h + 2px;
+            background: root.card.pages > 0 ? #ffffff2e : Theme.surface-hi;
+            border-radius: 2px;
+            if root.card.pages > 0: Image {
+                x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+                source: root.card.cover; image-fit: fill;
             }
-            Text { x: 67px; width: parent.width - 120px; height: parent.height; text: name; color: Theme.text; font-size: 17px; overflow: elide; vertical-alignment: center; }
-            Icon { x: parent.width - 40px; y: 23px; width: 22px; height: 22px; d: Icons.chevron-right; fill: Theme.muted; }
-            area := TouchArea { enabled: !PdfState.busy; clicked => { PdfState.action("open", "" + i); } }
+            if root.card.pages == 0: Icon {
+                x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                width: 34px; height: 34px; d: Glyph.page; fill: Theme.dim;
+            }
+        }
+    }
+    Text {
+        x: 14px; y: root.well + 16px; width: parent.width - 28px;
+        text: root.card.name; color: Theme.text; font-size: 15px; font-weight: 600; overflow: elide;
+    }
+    source-tag := Tag { x: 14px; y: root.well + 41px; text: root.card.source; tone: root.tone; }
+    if root.card.pages > 0 && !root.trash: Caption {
+        x: source-tag.x + source-tag.width + 10px; y: source-tag.y; height: source-tag.height;
+        vertical-alignment: center; color: Theme.dim;
+        text: root.card.pages + (root.card.pages == 1 ? " PAGE" : " PAGES");
+    }
+    if root.trash: Rectangle {
+        x: parent.width - self.width - 10px; y: root.well + 34px; width: 98px; height: 30px;
+        border-radius: 8px; border-width: 1px; border-color: Theme.accent.with-alpha(0.5);
+        background: restore-ta.pressed ? Theme.accent.with-alpha(0.3) : Theme.accent.with-alpha(0.12);
+        Icon { x: 9px; y: 6px; width: 18px; height: 18px; d: Glyph.restore; fill: Theme.accent; }
+        Text { x: 32px; height: parent.height; text: "Restore"; color: Theme.accent; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+        restore-ta := TouchArea { enabled: !PdfState.busy; clicked => { root.restore(); } }
+    }
+    // Delete sits on the cover so it can't be confused with opening the file.
+    Rectangle {
+        x: parent.width - self.width - 14px; y: 14px; width: 36px; height: 36px; border-radius: 18px;
+        border-width: 1px; border-color: Theme.line-hi;
+        background: remove-ta.pressed ? Theme.danger.with-alpha(0.35) : #07090cd9;
+        Icon { x: 8px; y: 8px; width: 20px; height: 20px; d: root.trash ? Glyph.purge : Glyph.trash; fill: Theme.danger; }
+        remove-ta := TouchArea { enabled: !PdfState.busy; clicked => { root.remove(); } }
+    }
+}
+
+component Library inherits Rectangle {
+    background: Theme.bg;
+    property <bool> trash: PdfState.section == "trash";
+    property <bool> taildrop: PdfState.section == "taildrop";
+    property <int> pending: -1;
+    property <length> rail: 214px;
+    // Side rail.
+    Rectangle {
+        x: 0; width: root.rail; background: Theme.panel;
+        Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
+        Rectangle {
+            x: 18px; y: 20px; width: 36px; height: 36px; border-radius: 10px;
+            border-width: 1px; border-color: Ink.module.with-alpha(0.5); background: Ink.module.with-alpha(0.14);
+            Icon { x: 8px; y: 8px; width: 20px; height: 20px; d: Glyph.pdf; fill: Ink.module; }
+        }
+        Text { x: 66px; y: 20px; text: "PDF Review"; color: Theme.text; font-size: 17px; font-weight: 700; }
+        Caption { x: 66px; y: 42px; text: "READ · MARK · EXPORT"; color: Theme.dim; font-size: 9px; }
+        SectionHeader { x: 18px; y: 86px; width: parent.width - 36px; text: "Library"; }
+        NavItem { x: 10px; y: 114px; width: parent.width - 20px; mode: "library"; label: "All PDFs"; glyph: Glyph.books; }
+        NavItem { x: 10px; y: 162px; width: parent.width - 20px; mode: "taildrop"; label: "Taildrop"; glyph: Icons.download; }
+        NavItem { x: 10px; y: 210px; width: parent.width - 20px; mode: "trash"; label: "Trash"; glyph: Glyph.trash; }
+        Panel {
+            x: 12px; y: parent.height - self.height - 12px; width: parent.width - 24px; height: 118px;
+            background: Theme.surface;
+            Led { x: 16px; y: 21px; tone: Theme.accent; }
+            Caption { x: 34px; y: 14px; height: 22px; vertical-alignment: center; text: "TAILDROP"; color: Theme.text; }
+            Text {
+                x: 16px; y: 44px; width: parent.width - 32px; wrap: word-wrap;
+                text: "Share a PDF to this tablet from any device on your tailnet, then tap Refresh.";
+                color: Theme.muted; font-size: 13px;
+            }
+        }
+    }
+    // Header.
+    Text {
+        x: root.rail + 26px; y: 20px;
+        text: root.trash ? "Trash" : root.taildrop ? "Taildrop" : "All PDFs";
+        color: Theme.text; font-size: 26px; font-weight: 700;
+    }
+    Caption {
+        x: root.rail + 27px; y: 58px;
+        text: PdfState.cards.length + (PdfState.cards.length == 1 ? " FILE" : " FILES")
+            + (root.trash ? "  ·  RECENTLY DELETED" : root.taildrop ? "  ·  ~/DOCUMENTS/TAILDROP" : "  ·  RECENT FIRST");
+    }
+    Button {
+        x: parent.width - self.width - 22px; y: 22px; width: 124px; height: 42px;
+        icon: Icons.restart; text: "Refresh"; enabled: !PdfState.busy;
+        clicked => { PdfState.action(PdfState.section, ""); }
+    }
+    if PdfState.cards.length == 0 && !PdfState.busy: Rectangle {
+        x: root.rail; y: 90px; width: root.width - root.rail; height: root.height - self.y - 40px;
+        Rectangle {
+            x: (parent.width - self.width) / 2; y: parent.height / 2 - 92px; width: 64px; height: 64px; border-radius: 32px;
+            background: Theme.surface; border-width: 1px; border-color: Theme.line-hi;
+            Icon {
+                x: 18px; y: 18px; width: 28px; height: 28px; fill: Theme.muted;
+                d: root.trash ? Glyph.trash : root.taildrop ? Icons.download : Glyph.pdf;
+            }
+        }
+        Text {
+            y: parent.height / 2 - 12px; width: parent.width; horizontal-alignment: center;
+            text: root.trash ? "Trash is empty" : "No PDFs here yet";
+            color: Theme.text; font-size: 19px; font-weight: 600;
+        }
+        Text {
+            x: (parent.width - self.width) / 2; y: parent.height / 2 + 20px; width: min(parent.width - 60px, 400px);
+            wrap: word-wrap; horizontal-alignment: center; color: Theme.muted; font-size: 14px;
+            text: root.trash ? "Deleted PDFs stay here with their notes until you delete them permanently."
+                : root.taildrop ? "Send a PDF to this tablet with Taildrop, then tap Refresh."
+                : "Send a PDF with Taildrop or copy it into ~/Documents, then tap Refresh.";
+        }
+    }
+    grid := Flickable {
+        x: root.rail + 22px; y: 88px; width: parent.width - self.x - 22px; height: parent.height - self.y;
+        property <int> columns: self.width > 600px ? 3 : 2;
+        property <length> gap: 14px;
+        property <length> step: (self.width + self.gap) / self.columns;
+        property <length> card-h: 226px;
+        content-height: max(self.height, ceil(PdfState.cards.length / self.columns) * (self.card-h + self.gap) + 8px);
+        content-width: self.width;
+        for card[i] in PdfState.cards: DocCard {
+            x: mod(i, grid.columns) * grid.step;
+            y: floor(i / grid.columns) * (grid.card-h + grid.gap);
+            width: grid.step - grid.gap; height: grid.card-h;
+            card: card;
+            trash: root.trash;
+            tone: card.source == "Taildrop" ? Theme.accent : card.source == "Guide" ? Theme.violet
+                : card.source == "Reviewed" ? Theme.ok : card.source == "Documents" ? Theme.muted : Theme.warn;
+            open => { PdfState.action("open", "" + i); }
+            restore => { PdfState.action("restore", "" + i); }
+            remove => { PdfState.message = ""; root.pending = i; }
+        }
+    }
+    if root.pending >= 0: Rectangle {
+        background: #000000b8;
+        TouchArea { clicked => { root.pending = -1; } }
+        Panel {
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            width: 460px; height: 226px; border-radius: 16px; border-color: Theme.line-hi;
+            TouchArea {}
+            Rectangle {
+                x: 24px; y: 24px; width: 44px; height: 44px; border-radius: 22px;
+                background: Theme.danger.with-alpha(0.14); border-width: 1px; border-color: Theme.danger.with-alpha(0.4);
+                Icon { x: 11px; y: 11px; width: 22px; height: 22px; d: root.trash ? Glyph.purge : Glyph.trash; fill: Theme.danger; }
+            }
+            Text {
+                x: 84px; y: 24px; text: root.trash ? "Delete permanently?" : "Move to Trash?";
+                color: Theme.text; font-size: 20px; font-weight: 700;
+            }
+            Text {
+                x: 84px; y: 52px; width: parent.width - 108px; overflow: elide;
+                text: PdfState.cards[root.pending].full; color: Theme.muted; font-family: Theme.mono; font-size: 12px;
+            }
+            Text {
+                x: 24px; y: 92px; width: parent.width - 48px; wrap: word-wrap; color: Theme.muted; font-size: 14px;
+                text: root.trash ? "This removes the PDF and its notes, highlights and bookmarks. This can't be undone."
+                    : "The PDF keeps its notes and highlights. You can restore it from Trash.";
+            }
+            Button {
+                x: 24px; y: parent.height - self.height - 22px; width: 150px; height: 46px; text: "Cancel";
+                clicked => { root.pending = -1; }
+            }
+            Button {
+                x: parent.width - self.width - 24px; y: parent.height - self.height - 22px; width: 240px; height: 46px;
+                tone: Theme.danger; edge: Theme.danger; text-color: #1d0507;
+                icon: root.trash ? Glyph.purge : Glyph.trash;
+                text: root.trash ? "Delete permanently" : "Move to Trash";
+                clicked => {
+                    PdfState.action(root.trash ? "purge" : "delete", "" + root.pending);
+                    root.pending = -1;
+                }
+            }
         }
     }
 }
 
-component Ink inherits Path {
-    in property <string> line;
-    in property <bool> yellow;
-    commands: line;
+// One stroke, sized to its own bounding box. The software renderer rasterises a mask as
+// large as the element; a page-sized stroke at 6x zoom would be tens of megabytes.
+component Stroke inherits Path {
+    in property <PdfMark> mark;
+    in property <length> page-width;
+    in property <length> page-height;
+    property <length> pad: self.stroke-width / 2 + 3px;
+    x: root.page-width * root.mark.left - root.pad;
+    y: root.page-height * root.mark.top - root.pad;
+    width: root.page-width * root.mark.w + 2 * root.pad;
+    height: root.page-height * root.mark.h + 2 * root.pad;
+    commands: root.mark.line;
     fill: transparent;
-    stroke: yellow ? #ffcc006b : #1457f0;
-    stroke-width: self.width * (yellow ? 0.025 : 0.004);
-    viewbox-width: 1000; viewbox-height: 1000;
+    stroke: root.mark.highlight ? #ffcc006b : #1457f0;
+    stroke-width: root.page-width * (root.mark.highlight ? 0.025 : 0.004);
+    // Path insets the view box by half the stroke width; map it back onto the page.
+    viewbox-x: 1000 * (self.x + self.stroke-width / 2) / root.page-width;
+    viewbox-y: 1000 * (self.y + self.stroke-width / 2) / root.page-height;
+    viewbox-width: 1000 * (self.width - self.stroke-width) / root.page-width;
+    viewbox-height: 1000 * (self.height - self.stroke-width) / root.page-height;
     fit: fill;
 }
 
 component Reader inherits Rectangle {
-    background: #111922;
+    background: PdfState.fullscreen ? #000000 : Theme.bg;
+    property <int> gesture: PdfState.pinch-tick;
+    property <float> start-span;
+    property <float> start-zoom;
+    property <float> anchor-x;
+    property <float> anchor-y;
+    changed gesture => {
+        let span = PdfState.pinch-span;
+        // Window coordinates -> view coordinates (status bar + top bar).
+        let px = PdfState.pinch-x * 1px;
+        let py = PdfState.pinch-y * 1px - (PdfState.fullscreen ? 0px : 30px) - view.y;
+        if span <= 0 || dialog != "" {
+            start-span = 0;
+        } else if start-span == 0 {
+            start-span = max(1, span);
+            start-zoom = zoom;
+            anchor-x = (px - sheet.x) / sheet.width;
+            anchor-y = (py - sheet.y) / sheet.height;
+        } else {
+            // Keep the page point that started under the fingers under their midpoint.
+            zoom = clamp(start-zoom * span / start-span, 1, 6);
+            let xmax = max(0px, (sheet.width - view.width) / 2);
+            dx = clamp(px - view.width / 2 + (0.5 - anchor-x) * sheet.width, -xmax, xmax);
+            dy = clamp(py - anchor-y * sheet.height, min(0px, view.height - sheet.height), 0px);
+        }
+    }
+    property <bool> flash;
+    property <string> flash-text;
+    flash-timer := Timer { interval: 1600ms; running: root.flash; triggered => { root.flash = false; } }
+    function show-flash(text: string) {
+        flash-text = text;
+        // restart() only reschedules a running timer; a stopped one starts via `running`.
+        if flash { flash-timer.restart(); }
+        flash = true;
+    }
+    function toggle-focus() {
+        PdfState.fullscreen = !PdfState.fullscreen;
+        PdfState.message = "";
+        tool = "pan";
+        dx = 0; dy = 0;
+        if PdfState.fullscreen { show-flash("Tap the page to show controls"); } else { flash = false; }
+    }
     property <string> tool: "pan";
     property <float> zoom: 1;
     property <length> dx;
     property <length> dy;
     property <int> revision: PdfState.revision;
-    changed revision => { dx = 0; dy = 0; }
+    changed revision => {
+        dx = 0; dy = 0;
+        if PdfState.fullscreen { show-flash(PdfState.page + " / " + PdfState.count); }
+    }
     property <string> dialog;
     property <string> input;
     function edit(mode: string, value: string) { dialog = mode; input = value; }
@@ -114,38 +422,64 @@ component Reader inherits Rectangle {
         dialog = "";
     }
     function scale-to(z: float) {
-        zoom = clamp(z, 1, 5);
+        zoom = clamp(z, 1, 6);
         dx = 0; dy = 0;
     }
-    Key { x: 10px; y: 7px; width: 81px; label: "Library"; tap => { PdfState.action("library", ""); } }
-    Text {
-        x: 105px; y: 0; width: max(0px, parent.width - 560px); height: 52px;
-        text: PdfState.title; color: Theme.text; font-size: 16px; font-weight: 600;
-        overflow: elide; vertical-alignment: center;
-    }
-    HorizontalLayout {
-        x: parent.width - 444px; y: 7px; width: 434px; height: 38px; spacing: 6px;
-        Key { label: "Search"; active: PdfState.query != ""; tap => { root.edit("search", PdfState.query); } }
-        Key { label: PdfState.bookmarked ? "Marked" : "Bookmark"; active: PdfState.bookmarked; tap => { PdfState.action("bookmark", ""); } }
-        Key { label: "Saved (" + PdfState.bookmarks.length + ")"; tap => { root.dialog = "saved"; } }
-        Key { label: PdfState.note == "" ? "Note" : "Edit note"; active: PdfState.note != ""; tap => { root.edit("note", PdfState.note); } }
-        Key { label: "Export"; active: true; tap => { PdfState.action("export", ""); } }
+    // Top bar.
+    if !PdfState.fullscreen: Rectangle {
+        height: 52px; y: 0; background: Theme.panel;
+        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+        Tool {
+            x: 10px; y: 7px; width: 106px; icon: Glyph.chevron-left; label: "Library";
+            tap => { PdfState.action(PdfState.section == "trash" ? "library" : PdfState.section, ""); }
+        }
+        Text {
+            x: 130px; y: 7px; width: parent.width - self.x - 390px; height: 20px;
+            text: PdfState.title; color: Theme.text; font-size: 15px; font-weight: 600; overflow: elide;
+        }
+        Caption {
+            x: 130px; y: 29px; color: Theme.dim;
+            text: "PAGE " + PdfState.page + " OF " + PdfState.count + "  ·  " + round(root.zoom * 100) + "%"
+                + (PdfState.bookmarks.length > 0 ? "  ·  " + PdfState.bookmarks.length + " SAVED" : "");
+        }
+        HorizontalLayout {
+            // 4 x 42 + divider 13 + export 98 + full screen 42 + 6 gaps of 6.
+            width: 357px; x: parent.width - self.width - 10px; y: 7px; height: 38px; spacing: 6px;
+            Tool { width: 42px; icon: Glyph.search; active: PdfState.query != ""; tap => { root.edit("search", PdfState.query); } }
+            Tool {
+                width: 42px; icon: PdfState.bookmarked ? Glyph.bookmark : Glyph.bookmark-off; active: PdfState.bookmarked; tone: Theme.warn;
+                tap => { PdfState.action("bookmark", ""); }
+            }
+            Tool { width: 42px; icon: Glyph.list; tap => { root.dialog = "saved"; } }
+            Tool { width: 42px; icon: Glyph.note; active: PdfState.note != ""; tone: Theme.violet; tap => { root.edit("note", PdfState.note); } }
+            Divider {}
+            Tool { width: 98px; icon: Glyph.export; label: "Export"; active: true; tap => { PdfState.action("export", ""); } }
+            Tool { width: 42px; icon: Icons.fullscreen; tap => { root.toggle-focus(); } }
+        }
     }
     view := Rectangle {
-        y: 52px; height: parent.height - 108px; background: #303c49; clip: true;
-        property <length> fitted: min(self.width - 18px, (self.height - 16px) * PdfState.ratio);
+        y: PdfState.fullscreen ? 0px : 52px;
+        height: PdfState.fullscreen ? parent.height : parent.height - 52px - 56px;
+        clip: true;
+        property <length> fitted: PdfState.fullscreen
+            ? min(self.width, self.height * PdfState.ratio)
+            : min(self.width - 24px, (self.height - 20px) * PdfState.ratio);
+        if !PdfState.fullscreen: Rectangle {
+            x: sheet.x - 1px; y: sheet.y - 1px; width: sheet.width + 2px; height: sheet.height + 2px;
+            background: Theme.line-hi;
+        }
         sheet := Rectangle {
             width: view.fitted * root.zoom; height: self.width / PdfState.ratio;
-            x: (view.width - self.width)/2 + root.dx;
-            y: max(0px, (view.height - self.height)/2) + root.dy;
+            x: (view.width - self.width) / 2 + root.dx;
+            y: max(0px, (view.height - self.height) / 2) + root.dy;
             background: white; clip: true;
             Image { source: PdfState.picture; width: parent.width; height: parent.height; image-fit: fill; }
             for hit in PdfState.hits: Rectangle {
                 x: parent.width * hit.left; y: parent.height * hit.top;
                 width: parent.width * hit.w; height: parent.height * hit.h; background: #fb933677;
             }
-            for mark in PdfState.marks: Ink { width: sheet.width; height: sheet.height; line: mark.line; yellow: mark.highlight; }
-            if PdfState.preview != "": Ink { width: sheet.width; height: sheet.height; line: PdfState.preview; yellow: root.tool == "highlight"; }
+            for mark in PdfState.marks: Stroke { mark: mark; page-width: sheet.width; page-height: sheet.height; }
+            if PdfState.preview.line != "": Stroke { mark: PdfState.preview; page-width: sheet.width; page-height: sheet.height; }
         }
         pad := TouchArea {
             property <length> start-x;
@@ -154,7 +488,7 @@ component Reader inherits Rectangle {
             property <length> before-y;
             property <bool> drawing;
             function point(kind: string) {
-                PdfState.draw(kind, root.tool, (self.mouse-x - sheet.x)/sheet.width, (self.mouse-y - sheet.y)/sheet.height);
+                PdfState.draw(kind, root.tool, (self.mouse-x - sheet.x) / sheet.width, (self.mouse-y - sheet.y) / sheet.height);
             }
             pointer-event(e) => {
                 if e.kind == PointerEventKind.down {
@@ -165,7 +499,13 @@ component Reader inherits Rectangle {
                         self.mouse-y >= sheet.y && self.mouse-y <= sheet.y + sheet.height;
                     if self.drawing { self.point("start"); }
                 } else if e.kind == PointerEventKind.up {
-                    if self.drawing { self.point("end"); self.drawing = false; }
+                    // A pinch ends with a release; it must not draw, tap or turn the page.
+                    if PdfState.pinch-span > 0 {
+                        if self.drawing { self.point("cancel"); self.drawing = false; }
+                    } else if self.drawing { self.point("end"); self.drawing = false; }
+                    else if root.tool == "pan" && abs(self.mouse-x - self.start-x) < 6px && abs(self.mouse-y - self.start-y) < 6px {
+                        root.toggle-focus();
+                    }
                     else if root.tool == "pan" && sheet.width <= view.width && abs(self.mouse-y - self.start-y) < 65px {
                         if self.mouse-x - self.start-x < -75px && PdfState.page < PdfState.count { PdfState.action("jump", "" + (PdfState.page + 1)); }
                         if self.mouse-x - self.start-x > 75px && PdfState.page > 1 { PdfState.action("jump", "" + (PdfState.page - 1)); }
@@ -177,60 +517,99 @@ component Reader inherits Rectangle {
             moved => {
                 if self.drawing { self.point("move"); }
                 else if self.pressed && root.tool == "pan" {
-                    let xmax = max(0px, (sheet.width - view.width)/2);
+                    let xmax = max(0px, (sheet.width - view.width) / 2);
                     root.dx = clamp(self.before-x + self.mouse-x - self.start-x, -xmax, xmax);
                     root.dy = clamp(self.before-y + self.mouse-y - self.start-y, min(0px, view.height - sheet.height), 0px);
                 }
             }
         }
-        if PdfState.query != "": HorizontalLayout {
-            x: parent.width - 151px; y: parent.height - 49px; width: 141px; height: 38px; spacing: 5px;
-            Key { label: "Next hit"; width: 93px; active: true; tap => { PdfState.action("search", PdfState.query); } }
-            Key { label: "×"; tap => { PdfState.action("search", ""); } }
+        if PdfState.query != "" && !PdfState.fullscreen: Rectangle {
+            x: parent.width - self.width - 12px; y: parent.height - self.height - 12px; width: 236px; height: 50px;
+            border-radius: 12px; border-width: 1px; border-color: Theme.line-hi; background: #0b0e13f0;
+            Caption { x: 14px; height: parent.height; vertical-alignment: center; text: PdfState.hits.length + " ON PAGE"; }
+            Tool { x: parent.width - 148px; y: 6px; width: 92px; label: "Next"; icon: Glyph.chevron-right; active: true; tap => { PdfState.action("search", PdfState.query); } }
+            Tool { x: parent.width - 50px; y: 6px; width: 42px; icon: Icons.close; tap => { PdfState.action("search", ""); } }
         }
-    }
-    HorizontalLayout {
-        x: 10px; y: parent.height - 47px; width: parent.width - 20px; height: 38px; spacing: 5px;
-        Key { label: "‹"; width: 42px; available: PdfState.page > 1; tap => { PdfState.action("jump", "" + (PdfState.page - 1)); } }
-        Key { label: PdfState.page + " / " + PdfState.count; width: 88px; tap => { root.edit("jump", ""); } }
-        Key { label: "›"; width: 42px; available: PdfState.page < PdfState.count; tap => { PdfState.action("jump", "" + (PdfState.page + 1)); } }
-        Rectangle { width: 8px; }
-        Key { label: "−"; width: 41px; tap => { root.scale-to(root.zoom / 1.4); } }
-        Key { label: "Fit"; width: 52px; tap => { root.scale-to(1); } }
-        Key { label: "Width"; width: 65px; tap => { root.scale-to(view.width / view.fitted); } }
-        Key { label: "+"; width: 41px; tap => { root.scale-to(root.zoom * 1.4); } }
-        Rectangle { width: 8px; }
-        Key { label: "Pan"; active: root.tool == "pan"; tap => { root.tool = "pan"; } }
-        Key { label: "Pen"; tone: #9cbcff; active: root.tool == "pen"; tap => { root.tool = "pen"; } }
-        Key { label: "Highlight"; tone: #ffdc79; active: root.tool == "highlight"; tap => { root.tool = "highlight"; } }
-        Key { label: "Erase"; active: root.tool == "erase"; tap => { root.tool = "erase"; } }
-        Key { label: "Undo"; available: PdfState.can-undo; tap => { PdfState.action("undo", ""); } }
-    }
-    if root.dialog != "": Rectangle {
-        background: #03080dbb;
-        TouchArea { clicked => { root.dialog = ""; } }
-        if root.dialog == "saved": Rectangle {
-            x: (parent.width - self.width)/2; y: 40px; width: 420px; height: parent.height - 80px;
-            background: #15202c; border-radius: 16px;
-            Text { x: 22px; y: 21px; text: "Bookmarks"; font-size: 21px; color: white; }
-            Key { x: parent.width - 87px; y: 14px; width: 70px; label: "Close"; tap => { root.dialog = ""; } }
-            if PdfState.bookmarks.length == 0: Text { text: "Bookmark a page to find it here."; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }
-            Flickable {
-                x: 18px; y: 70px; width: parent.width - 36px; height: parent.height - 88px;
-                content-width: self.width; content-height: max(self.height, PdfState.bookmarks.length * 49px);
-                for p[i] in PdfState.bookmarks: Key { y: i * 49px; width: parent.width; label: "Page " + p; tap => { PdfState.action("jump", "" + p); root.dialog = ""; } }
+        if PdfState.fullscreen && root.flash: Rectangle {
+            x: (parent.width - self.width) / 2; y: parent.height - self.height - 18px;
+            width: flash-label.preferred-width + 36px; height: 36px; border-radius: 18px;
+            background: #000000c8; border-width: 1px; border-color: Theme.line-hi;
+            flash-label := Text {
+                x: 18px; height: parent.height; text: root.flash-text; vertical-alignment: center;
+                color: Theme.text; font-family: Theme.mono; font-size: 13px; font-weight: 700;
             }
         }
-        if root.dialog != "saved": Rectangle {
-            y: 16px; x: 50px; width: parent.width - 100px; height: parent.height - 302px; background: #18232f; border-radius: 14px;
+    }
+    // Bottom bar: page, zoom and pen tools.
+    if !PdfState.fullscreen: Rectangle {
+        y: parent.height - 56px; height: 56px; background: Theme.panel;
+        Rectangle { height: 1px; y: 0; background: Theme.line; }
+        HorizontalLayout {
+            x: 10px; y: 9px; width: parent.width - 20px; height: 38px; spacing: 6px;
+            Tool { width: 40px; icon: Glyph.chevron-left; available: PdfState.page > 1; tap => { PdfState.action("jump", "" + (PdfState.page - 1)); } }
+            Tool { width: 84px; mono: true; label: PdfState.page + " / " + PdfState.count; tap => { root.edit("jump", ""); } }
+            Tool { width: 40px; icon: Glyph.chevron-right; available: PdfState.page < PdfState.count; tap => { PdfState.action("jump", "" + (PdfState.page + 1)); } }
+            Divider {}
+            Tool { width: 40px; label: "−"; tap => { root.scale-to(root.zoom / 1.4); } }
+            Tool { width: 50px; label: "Fit"; active: root.zoom == 1; tap => { root.scale-to(1); } }
+            Tool { width: 64px; label: "Width"; tap => { root.scale-to(view.width / view.fitted); } }
+            Tool { width: 40px; label: "+"; available: root.zoom < 6; tap => { root.scale-to(root.zoom * 1.4); } }
+            Divider {}
+            Tool { width: 78px; icon: Glyph.pan; label: "Pan"; active: root.tool == "pan"; tap => { root.tool = "pan"; } }
+            Tool { width: 78px; icon: Glyph.pen; label: "Pen"; tone: Ink.pen; active: root.tool == "pen"; tap => { root.tool = "pen"; } }
+            Tool { width: 118px; icon: Glyph.marker; label: "Highlight"; tone: Ink.highlight; active: root.tool == "highlight"; tap => { root.tool = "highlight"; } }
+            Tool { width: 86px; icon: Glyph.eraser; label: "Erase"; tone: Ink.erase; active: root.tool == "erase"; tap => { root.tool = "erase"; } }
+            Rectangle { horizontal-stretch: 1; }
+            Tool { width: 84px; icon: Glyph.undo; label: "Undo"; available: PdfState.can-undo; tap => { PdfState.action("undo", ""); } }
+        }
+    }
+    if root.dialog != "": Rectangle {
+        background: #000000c0;
+        TouchArea { clicked => { root.dialog = ""; } }
+        if root.dialog == "saved": Panel {
+            x: (parent.width - self.width) / 2; y: 36px; width: 420px; height: parent.height - 72px;
+            border-radius: 16px; border-color: Theme.line-hi;
             TouchArea {}
-            Text { x: 20px; y: 20px; color: white; font-size: 20px; text: root.dialog == "note" ? "Note on page " + PdfState.page : root.dialog == "search" ? "Search document" : "Go to page"; }
-            Key { x: parent.width - 193px; y: 14px; width: 80px; label: "Cancel"; tap => { root.dialog = ""; } }
-            Key { x: parent.width - 104px; y: 14px; width: 86px; active: true; label: "Clear"; tap => { root.input = ""; } }
+            Text { x: 22px; y: 20px; text: "Bookmarks"; font-size: 20px; font-weight: 700; color: Theme.text; }
+            Caption { x: 22px; y: 48px; text: PdfState.bookmarks.length + " SAVED PAGES"; color: Theme.dim; }
+            Tool { x: parent.width - 56px; y: 16px; width: 40px; icon: Icons.close; tap => { root.dialog = ""; } }
+            if PdfState.bookmarks.length == 0: Text {
+                x: 30px; width: parent.width - 60px; height: parent.height; wrap: word-wrap;
+                text: "Tap the bookmark in the top bar to save a page here.";
+                color: Theme.muted; font-size: 14px; horizontal-alignment: center; vertical-alignment: center;
+            }
+            Flickable {
+                x: 16px; y: 76px; width: parent.width - 32px; height: parent.height - 92px;
+                content-width: self.width; content-height: max(self.height, PdfState.bookmarks.length * 48px);
+                for p[i] in PdfState.bookmarks: Tool {
+                    y: i * 48px; width: parent.width; height: 42px;
+                    icon: Glyph.bookmark; label: "Page " + p; tone: Theme.warn; active: p == PdfState.page;
+                    tap => { PdfState.action("jump", "" + p); root.dialog = ""; }
+                }
+            }
+        }
+        if root.dialog != "saved": Panel {
+            x: 48px; y: 16px; width: parent.width - 96px; height: parent.height - 302px;
+            border-radius: 14px; border-color: Theme.line-hi;
+            TouchArea {}
+            Icon {
+                x: 20px; y: 20px; width: 22px; height: 22px; fill: Theme.accent;
+                d: root.dialog == "note" ? Glyph.note : root.dialog == "search" ? Glyph.search : Glyph.page;
+            }
+            Text {
+                x: 52px; y: 19px; color: Theme.text; font-size: 18px; font-weight: 700;
+                text: root.dialog == "note" ? "Note on page " + PdfState.page : root.dialog == "search" ? "Search document" : "Go to page";
+            }
+            Tool { x: parent.width - 182px; y: 12px; width: 82px; label: "Cancel"; tap => { root.dialog = ""; } }
+            Tool { x: parent.width - 92px; y: 12px; width: 76px; label: "Clear"; tap => { root.input = ""; } }
             Rectangle {
-                x: 18px; y: 66px; width: parent.width - 36px; height: parent.height - 84px;
-                background: #0c131c; border-radius: 9px; clip: true;
-                Text { x: 12px; y: min(12px, parent.height - self.height - 12px); width: parent.width - 24px; text: root.input + "│"; color: #d4f6ee; wrap: char-wrap; font-size: 18px; }
+                x: 16px; y: 60px; width: parent.width - 32px; height: parent.height - 76px;
+                background: Theme.bg; border-radius: 10px; border-width: 1px; border-color: Theme.accent.with-alpha(0.45); clip: true;
+                Text {
+                    x: 14px; y: min(12px, parent.height - self.height - 12px); width: parent.width - 28px;
+                    text: root.input + "▏"; color: Theme.text; wrap: char-wrap; font-size: 18px;
+                    font-family: root.dialog == "jump" ? Theme.mono : "";
+                }
             }
         }
         if root.dialog != "saved": T3Keyboard {
@@ -245,13 +624,22 @@ component Reader inherits Rectangle {
 }
 
 export component PdfPage inherits Rectangle {
+    background: Theme.bg;
     if PdfState.library: Library {}
     if !PdfState.library: Reader {}
-    if PdfState.busy || PdfState.message != "": Rectangle {
-        width: min(parent.width - 40px, msg.preferred-width + 36px);
-        height: 42px; x: (parent.width - self.width)/2; y: 62px;
-        background: #0b1d27; border-radius: 12px; border-color: #73b6ae; border-width: 1px;
-        msg := Text { x: 14px; width: parent.width - 28px; height: parent.height; text: PdfState.busy ? "Working…" : PdfState.message + "   ×"; font-size: 15px; color: #d4f6ee; overflow: elide; vertical-alignment: center; horizontal-alignment: center; }
-        TouchArea { clicked => { PdfState.message = ""; } }
+    if PdfState.message != "": Toast {
+        width: min(parent.width - 40px, 560px); x: (parent.width - self.width) / 2;
+        y: PdfState.library || PdfState.fullscreen ? 16px : 62px;
+        text: PdfState.message; error: PdfState.failed;
+        dismiss => { PdfState.message = ""; }
+    }
+    // Busy: a quiet pill in the corner, never over the page in full-screen reading.
+    if PdfState.busy && !PdfState.fullscreen: Rectangle {
+        x: parent.width - self.width - (PdfState.library ? 160px : 16px);
+        y: PdfState.library ? 30px : 62px;
+        width: 112px; height: 28px; border-radius: 14px;
+        background: #0b0e13f0; border-width: 1px; border-color: Theme.accent.with-alpha(0.4);
+        Led { x: 12px; y: 10px; tone: Theme.accent; }
+        Caption { x: 28px; height: parent.height; vertical-alignment: center; text: "WORKING"; color: Theme.accent; }
     }
 }

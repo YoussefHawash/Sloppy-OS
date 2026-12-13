@@ -10,6 +10,8 @@ import "../assets/fonts/DejaVuSansMono-Bold.ttf";
 
 import { Theme, Icons, Icon, IconButton, Button, Bar, Panel, Caption, SectionHeader, Led } from "theme.slint";
 import { SpotifyState, SpotifyPage, NowPlayingCard, Tile, Dev, TrackItem } from "spotify.slint";
+import { PdfPage, PdfState, PdfMark, PdfHit } from "pdf.slint";
+export { PdfState, PdfMark, PdfHit }
 import { TermState, TerminalPage } from "terminal.slint";
 import { WifiState, WifiNetwork, WifiPage } from "wifi.slint";
 import { StatsState, StatsPage, Series, ChartData, Stat, Meter, Part, OvTile, CoreLoad, ProcRow } from "stats.slint";
@@ -732,6 +734,7 @@ export component AppWindow inherits Window {
         width: root.width;
         height: root.height - 30px;
         if AppState.current == "home": HomePage { }
+        if AppState.current == "pdf": PdfPage { }
         if AppState.current == "terminal": TerminalPage { }
         if AppState.current == "stats": StatsPage { }
         if AppState.current == "smarthome": SmartHomePage { wallpaper: AppState.wallpaper; }

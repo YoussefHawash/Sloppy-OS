@@ -158,6 +158,42 @@ mode `0600`. Environments configured with the old SSH helper need to be paired o
 To replace an expired session, add the environment again with the same name and a fresh
 pairing link.
 
+### PDF Review
+
+Open **PDF Review** on the home screen. The two-page **Review guide.pdf**
+is a practice document. The library also lists PDFs in `~/Documents` and
+its subfolders, ordered by recent use or modification.
+
+Send a file over Wi-Fi from the computer with the tablet SSH alias.
+
+```sh
+scripts/send-pdf.sh "Lecture 1.pdf" "Reading list.pdf"
+```
+
+Tap **Refresh library**. The transfer command refuses to overwrite files.
+Use **Pan** to swipe horizontally between fitted pages or drag a zoomed
+page. Tap the page number to jump. **Fit** shows a whole page and **Width**
+fills the reading area. Search highlights matching text on a page and
+**Next hit** cycles through matching pages. Image-only scans need OCR before
+text search will work. Password-protected files must be unlocked first.
+
+Use **Pen** or **Highlight** to draw with one finger. Tap a stroke with
+**Erase** to remove it. **Undo** reverses recent drawing changes on this
+page. **Note** edits one comment per page. **Bookmark** toggles a saved
+page and **Saved** lists bookmarks. The app remembers the last page,
+strokes, comments and bookmarks in `~/.local/share/assistant/pdf`. Keep
+the source at its original path to resume the same review.
+
+**Export** creates a numbered PDF in `~/Documents/Reviewed` with ink and
+sticky-note annotations. The source stays untouched. Bookmarks and search
+matches stay in the app. Retrieve copies from the computer with
+`scp -r tablet:Documents/Reviewed ./`.
+
+The Rust binary embeds a Python worker that uses Debian's
+`python3-pymupdf` package. It runs as the assistant user, caches at most
+two page images, and exits when leaving PDF Review. Run
+`python3 src/modules/pdf/test_worker.py` with PyMuPDF installed to test it.
+
 ### Settings
 Three panels: **Display** (brightness, screen-off timeout: 30 s, 1 min, 2 min, 5 min,
 never) · **System** (Wi-Fi network and IP, tap → network list; battery detail, incl.

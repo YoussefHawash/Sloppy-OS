@@ -38,9 +38,6 @@ fi
 ssh -t "$HOST" 'sudo sh -c "
     set -e
     visudo -cqf /tmp/assistant.sudoers
-    if ! /usr/bin/python3 -I -c \"import pymupdf\" 2>/dev/null; then
-        apt-get install -y --no-install-recommends python3-pymupdf
-    fi
     install -m 0755 /tmp/assistant /usr/local/bin/assistant
     install -m 0644 /tmp/assistant.service /etc/systemd/system/assistant.service
     install -m 0644 /tmp/90-assistant-backlight.rules /etc/udev/rules.d/90-assistant-backlight.rules

@@ -6,7 +6,6 @@
 //!   2. ui/app.slint: import it, re-export the global, add `if AppState.current == "<id>": <Name>Page {}`
 //!   3. here: add a `ModuleInfo` entry to `MODULES` and call its `init`.
 
-pub mod pdf;
 pub mod smarthome;
 pub mod spotify;
 pub mod stats;
@@ -84,15 +83,6 @@ const MODULES: &[Entry] = &[
         logo: Some(include_bytes!("../../assets/icons/t3.png")),
     },
     Entry {
-        id: "pdf",
-        name: "PDF Review",
-        icon: "M5 2h10l5 5v15H4V2z M14 3.5V8h4.5z M7 11v1.5h10V11z M7 15v1.5h7V15z",
-        color: 0xd94a44,
-        icon_color: 0xffffff,
-        icon_size: 42.0,
-        logo: None,
-    },
-    Entry {
         id: "settings",
         name: "Settings",
         icon: "M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z",
@@ -120,7 +110,6 @@ pub fn init(ui: &AppWindow, screen: &Rc<ScreenPower>, settings: Settings) {
     app.set_modules(ModelRc::new(VecModel::from(infos)));
     app.set_tile_shadow(tile_shadow(crate::SCALE));
 
-    pdf::init(ui);
     let spotify = spotify::init(ui, screen);
     let terminal = terminal::init(ui, screen);
     let stats = stats::init(ui, screen);
@@ -133,11 +122,7 @@ pub fn init(ui: &AppWindow, screen: &Rc<ScreenPower>, settings: Settings) {
     app.on_animate(crate::platform::request_transition);
     app.on_open(move |id| {
         let Some(ui) = weak.upgrade() else { return };
-        if ui.global::<AppState>().get_current() == "pdf" && id != "pdf" {
-            ui.global::<crate::PdfState>().invoke_close();
-        }
         match id.as_str() {
-            "pdf" => ui.global::<crate::PdfState>().invoke_action("library".into(), "".into()),
             "spotify" => spotify.opened(),
             "terminal" => terminal.opened(),
             "stats" => stats.opened(),

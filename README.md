@@ -11,7 +11,6 @@ boot and hosts these modules:
 | **Spotify** | Spotify Connect controls, playlists, lyrics, and [SSH app launch](docs/assistant-app.md#open-spotify-on-another-device) from the device picker. |
 | **Smart Home** | Wi-Fi switches (Tuya, direct on the LAN) and every tailnet device with its controls: open Spotify there, sleep, wake, SSH. |
 | **Terminal** | A real login shell (`bash -l` on a pty) with its own on-screen keyboard. Replaces the console. |
-| **[PDF Review](docs/assistant-app.md#pdf-review)** | Read and search PDFs, write or highlight on pages, add notes, and export annotated copies. |
 | **Settings** | Brightness, screen-off timeout, Wi-Fi/battery status, restart, power off. |
 
 At startup, the tablet types out **Sloppy OS** with a blinking cursor, then fades into

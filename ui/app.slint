@@ -10,8 +10,6 @@ import "../assets/fonts/DejaVuSansMono-Bold.ttf";
 
 import { Theme, Icons, Icon, IconButton, Button, Bar, Panel, Caption, SectionHeader, Led } from "theme.slint";
 import { SpotifyState, SpotifyPage, NowPlayingCard, Tile, Dev, TrackItem } from "spotify.slint";
-import { PdfPage, PdfState, PdfMark, PdfHit, PdfCard } from "pdf.slint";
-export { PdfState, PdfMark, PdfHit, PdfCard }
 import { TermState, TerminalPage } from "terminal.slint";
 import { WifiState, WifiNetwork, WifiPage } from "wifi.slint";
 import { StatsState, StatsPage, Series, ChartData, Stat, Meter, Part, OvTile, CoreLoad, ProcRow } from "stats.slint";
@@ -723,19 +721,17 @@ export component AppWindow inherits Window {
 
     // Full-screen modules (Spotify) hide the status bar and draw their own.
     property <bool> show-shell: !boot-splash-visible && AppState.current != "spotify";
-    property <bool> reading: AppState.current == "pdf" && PdfState.fullscreen;
-    if show-shell && !reading: StatusBar {
+    if show-shell: StatusBar {
         x: 0;
         y: 0;
         width: root.width;
     }
     if show-shell: Rectangle {
         x: 0;
-        y: root.reading ? 0px : 30px;
+        y: 30px;
         width: root.width;
-        height: root.height - self.y;
+        height: root.height - 30px;
         if AppState.current == "home": HomePage { }
-        if AppState.current == "pdf": PdfPage { }
         if AppState.current == "terminal": TerminalPage { }
         if AppState.current == "stats": StatsPage { }
         if AppState.current == "smarthome": SmartHomePage { wallpaper: AppState.wallpaper; }

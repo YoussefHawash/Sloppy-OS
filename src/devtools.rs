@@ -1,7 +1,6 @@
 //! Developer tools for testing on the device without touching it:
 //!   assistant tap X Y [hold_ms]        tap at logical UI coordinates (960x600 landscape)
 //!   assistant swipe X1 Y1 X2 Y2 [ms]   drag between two points
-//!   assistant pinch X Y FROM TO [ms]   two fingers around X,Y spreading from FROM to TO apart
 //!   assistant screenshot FILE.png      save the screen as the user sees it (half size)
 //!   assistant key home|volup|voldown|power [hold_ms]   press a hardware button
 //! Taps are written into the touchscreen's evdev node, so they go through the same
@@ -75,16 +74,6 @@ impl Injector {
         self.ev(EV_ABS, ABS_MT_POSITION_Y, py);
         self.syn();
     }
-    /// Places finger `slot` (starting a contact when `id` is given); no SYN.
-    fn finger(&mut self, slot: i32, id: Option<i32>, x: f32, y: f32) {
-        let (px, py) = to_panel(x, y);
-        self.ev(EV_ABS, ABS_MT_SLOT, slot);
-        if let Some(id) = id {
-            self.ev(EV_ABS, ABS_MT_TRACKING_ID, id);
-        }
-        self.ev(EV_ABS, ABS_MT_POSITION_X, px);
-        self.ev(EV_ABS, ABS_MT_POSITION_Y, py);
-    }
     fn up(&mut self) {
         self.ev(EV_ABS, ABS_MT_TRACKING_ID, -1);
         self.ev(EV_KEY, BTN_TOUCH, 0);
@@ -119,33 +108,6 @@ pub fn run(args: &[String]) -> bool {
                 std::thread::sleep(Duration::from_millis((ms / steps as f32) as u64));
                 inj.moved(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
             }
-            inj.up();
-        }
-        Some("pinch") => {
-            let (x, y) = (num(args, 2, None), num(args, 3, None));
-            let (from, to) = (num(args, 4, None), num(args, 5, None));
-            let ms = num(args, 6, Some(500.0));
-            let mut inj = Injector::open().expect("open touchscreen for writing");
-            inj.finger(0, Some(4242), x - from / 2., y);
-            inj.ev(EV_KEY, BTN_TOUCH, 1);
-            inj.syn();
-            std::thread::sleep(Duration::from_millis(40));
-            inj.finger(1, Some(4243), x + from / 2., y);
-            inj.syn();
-            let steps = 20;
-            for i in 1..=steps {
-                std::thread::sleep(Duration::from_millis((ms / steps as f32) as u64));
-                let d = from + (to - from) * i as f32 / steps as f32;
-                inj.finger(0, None, x - d / 2., y);
-                inj.finger(1, None, x + d / 2., y);
-                inj.syn();
-            }
-            // Lift the second finger first, as people usually do.
-            inj.ev(EV_ABS, ABS_MT_SLOT, 1);
-            inj.ev(EV_ABS, ABS_MT_TRACKING_ID, -1);
-            inj.syn();
-            std::thread::sleep(Duration::from_millis(40));
-            inj.ev(EV_ABS, ABS_MT_SLOT, 0);
             inj.up();
         }
         Some("screenshot") => {

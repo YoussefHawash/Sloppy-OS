@@ -173,7 +173,8 @@ packaging itself changes nothing. It needs `tablet-kernel/stock/boot.img` and
 | Wi-Fi profile `deck-wifi` (WPA-PSK, autoconnect, **power-save off**) | NetworkManager | `nmcli device wifi connect` failed (`key-mgmt` missing); power-save caused 100–190 ms ping spikes. |
 | `libfontconfig1` + deps (6 packages) | dpkg, from Debian 13 arm64 | Needed by the app's text engine. Downloaded on the PC, MD5-checked against the tablet's apt index. |
 | SSH key login from the PC | `~/.ssh/authorized_keys`; PC: `~/.ssh/tablet_deck`, `Host tablet` in `~/.ssh/config` | Deploying over Wi-Fi. |
-| Console services stopped while the app runs | done by `assistant.service` `ExecStartPre` | `gtaxllte-console-keyboard`, `-keyboard-guard`, `-touchscroll`, `-autorotate`, `-powerkey`, `getty@tty1` drew over the app or brought the keyboard back. They stay **enabled**, just stopped. |
+| Console services stopped while the app runs | done by `assistant.service` `ExecStartPre` | `gtaxllte-console-keyboard`, `-keyboard-guard`, `-touchscroll`, `-autorotate`, `-powerkey`, `getty@tty1` drew over the app or brought the keyboard back. All but `getty@tty1` have been **disabled** at boot since 2026-12-25 (`-keyboard-guard` only starts with the keyboard), as have `gtaxllte-status` and the `apt-daily`, `apt-daily-upgrade` and `man-db` timers. |
+| Log size cap | `/etc/systemd/journald.conf.d/size.conf` | Keeps the journal at 32 MB. |
 | Removed | `spotify-deck.service`, `/usr/local/bin/spotify-deck` | Replaced by `assistant`. |
 
 ### 4.1 CPU speed: `e7870-cpufreq` (2026-11-29)

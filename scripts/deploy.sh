@@ -16,7 +16,7 @@ if [ -d "${TABLET_KERNEL:-$HOME/Downloads/tablet-kernel/native-linux}" ]; then
 fi
 scp -q target/aarch64-unknown-linux-gnu/release/assistant deploy/assistant.service \
     deploy/90-assistant-backlight.rules deploy/assistant.sudoers deploy/assistant-wifi \
-    deploy/serial-getty-ttyGS0-no-tty-reset.conf deploy/exynos7870-cpufreq/e7870-cpufreq.conf "$HOST":/tmp/
+    deploy/serial-getty-ttyGS0-no-tty-reset.conf deploy/journald-size.conf deploy/exynos7870-cpufreq/e7870-cpufreq.conf "$HOST":/tmp/
 if [ -f deploy/exynos7870-cpufreq/e7870-cpufreq.ko ]; then
     scp -q deploy/exynos7870-cpufreq/e7870-cpufreq.ko "$HOST":/tmp/
 fi
@@ -44,6 +44,9 @@ ssh -t "$HOST" 'sudo sh -c "
     install -D -m 0755 /tmp/assistant-wifi /usr/local/libexec/assistant-wifi
     install -m 0440 /tmp/assistant.sudoers /etc/sudoers.d/assistant
     install -D -m 0644 /tmp/serial-getty-ttyGS0-no-tty-reset.conf /etc/systemd/system/serial-getty@ttyGS0.service.d/no-tty-reset.conf
+    install -D -m 0644 /tmp/journald-size.conf /etc/systemd/journald.conf.d/size.conf
+    # Old console helpers (the app replaces them) and background package jobs.
+    systemctl disable --now gtaxllte-autorotate.service gtaxllte-powerkey.service gtaxllte-touchscroll.service gtaxllte-console-keyboard.service gtaxllte-status.service apt-daily.timer apt-daily-upgrade.timer man-db.timer || true
     # CPU speed module: loaded at boot (it starts at the boot speed; the app raises it).
     if [ -f /tmp/e7870-cpufreq.ko ]; then
         install -D -m 0644 /tmp/e7870-cpufreq.ko /lib/modules/\$(uname -r)/updates/e7870-cpufreq.ko
@@ -53,7 +56,7 @@ ssh -t "$HOST" 'sudo sh -c "
         rm -f /tmp/e7870-cpufreq.ko
     fi
     rm -f /tmp/e7870-cpufreq.conf
-    rm -f /tmp/assistant /tmp/assistant.service /tmp/90-assistant-backlight.rules /tmp/assistant.sudoers /tmp/assistant-wifi /tmp/serial-getty-ttyGS0-no-tty-reset.conf
+    rm -f /tmp/assistant /tmp/assistant.service /tmp/90-assistant-backlight.rules /tmp/assistant.sudoers /tmp/assistant-wifi /tmp/serial-getty-ttyGS0-no-tty-reset.conf /tmp/journald-size.conf
     udevadm trigger --subsystem-match=backlight --action=add
     systemctl daemon-reload
     systemctl enable assistant.service

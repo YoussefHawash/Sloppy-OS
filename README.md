@@ -69,5 +69,5 @@ ssh tablet journalctl -u assistant -f       # logs (Spotify commands with timing
 
 ```sh
 sudo systemctl stop assistant
-sudo systemctl start getty@tty1 gtaxllte-console-keyboard gtaxllte-touchscroll gtaxllte-powerkey
+sudo systemctl start getty@tty1 gtaxllte-console-keyboard gtaxllte-touchscroll gtaxllte-powerkey gtaxllte-status
 ```

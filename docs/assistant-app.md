@@ -416,10 +416,11 @@ event loop was busy: idle should be ~2%):
 
 ```sh
 sudo systemctl stop assistant
-sudo systemctl start getty@tty1 gtaxllte-console-keyboard gtaxllte-touchscroll gtaxllte-powerkey
+sudo systemctl start getty@tty1 gtaxllte-console-keyboard gtaxllte-touchscroll gtaxllte-powerkey gtaxllte-status
 ```
 
-(`sudo systemctl disable assistant` to keep it off after reboots.)
+To make that permanent, run `sudo systemctl disable assistant` and `sudo systemctl enable`
+the same `gtaxllte-*` services. They are disabled because the app replaces them.
 
 ## 8. Known limitations
 - Spotify control needs Premium and an active Spotify device somewhere.

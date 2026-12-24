@@ -18,3 +18,4 @@ __pycache__/
 /kernel/native-linux/install/drivers/src/gtaxllte-powerkey
 /kernel/native-linux/initramfs/rootfs/
 /deploy/gtaxllte-idle/*.ko
+/web/local.env

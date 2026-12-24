@@ -1,0 +1,7 @@
+.atlas{flex:1;border:0;width:100%;height:100%;background:var(--bg)}
+.atlas-wrap{flex:1;display:flex;min-width:0;overflow-x:auto}
+.mark{display:inline-block;padding:9px 14px;border-radius:9px;background:var(--accent);color:var(--accent-ink);font-weight:600;cursor:grab}
+.how{display:grid;gap:16px;margin-top:16px;counter-reset:n}
+.how li{display:grid;grid-template-columns:28px 1fr;gap:4px 10px}
+.how li::before{counter-increment:n;content:counter(n);font-family:var(--mono);color:var(--accent)}
+.how li>*{grid-column:2}

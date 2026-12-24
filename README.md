@@ -20,6 +20,7 @@ the assistant home screen with a clock, a now-playing card and the module tiles.
 
 - [docs/assistant-app.md](docs/assistant-app.md): the app, its modules, files, building, adding modules
 - [docs/kernel.md](docs/kernel.md): every kernel, device-tree and system change on the tablet
+- [web/README.md](web/README.md): Sloppy Web, a personal web app the tablet serves on the tailnet
 - [kernel/README.md](kernel/README.md): kernel patches, device tree, initramfs startup script, and build instructions
 
 ## How it works

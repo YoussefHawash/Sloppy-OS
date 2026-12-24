@@ -1,0 +1,58 @@
+# Sloppy Web
+
+A personal web app the tablet serves in the background, next to the assistant app. Open
+**http://theta-assistant/** on any device signed in to the tailnet. It isn't public, and the
+home Wi-Fi can't reach it: the server listens on loopback and `tailscale serve` carries it.
+
+| Module | What it does | Where the data comes from |
+|---|---|---|
+| News | Headlines, live channels, market heatmaps | Outlets' RSS feeds (Google News for CNN, MS NOW, AP, Reuters), YouTube, TradingView's scanner |
+| Grad Atlas | The study-abroad site, with progress stored on the tablet | One HTML file copied by the deploy script; not in this repository |
+| Space | Satellites, night sky, launches, space news | CelesTrak, Launch Library 2, NOAA SWPC, APOD, space news feeds |
+| Goals | Goals with steps, due dates, areas and notes | The tablet's own database |
+
+TradingView's scanner and YouTube's channel pages are not official APIs. If the heatmap or the
+"Live" markers stop working, look there first (`modules/news/backend.py`, `feeds.py`).
+
+## Deploy
+
+```sh
+scripts/deploy-web.sh       # runs the tests, copies web/, restarts, prints the address
+```
+
+`web/local.env` (not in Git) holds `ATLAS_HTML=/path/to/atlas/dist/index.html`, so each deploy also
+updates Grad Atlas. Only the first run, or a changed service file, needs the sudo password.
+
+```sh
+ssh tablet sudo systemctl stop sloppy-web.service    # also: start, restart (no password)
+ssh -t tablet sudo journalctl -u sloppy-web -f       # logs
+```
+
+On the tablet: code in `/srv/sloppy-web/app`, the Grad Atlas page in `/srv/sloppy-web/content`, and the
+database, 14 daily backups and the download cache in `/var/lib/sloppy-web`.
+
+## Run it on a PC
+
+```sh
+SLOPPY_WEB_STATE=/tmp/sloppy-web PORT=8099 python3 web/server.py   # http://127.0.0.1:8099
+python3 -B -m unittest discover web/tests
+```
+
+## How it works
+
+- `core.py` is the server: Python's standard library only, nothing to install. No build step for the pages.
+- Sources are fetched when a page asks, never on a timer, so an unused site costs no work. Old values
+  show while a refresh runs and survive restarts (`Cache`).
+- The browser does the heavy work: SGP4 for all ~17,000 satellites, pass predictions, star positions.
+- The service has its own throw-away user, no access to `/home`, and low CPU priority.
+- Requests are only answered for the tablet's own names, and changes need a header other sites can't send.
+
+## Adding a module
+
+1. `modules/<id>/module.json`: `{"name", "description", "icon", "order"}`. Icons are in `static/lib.js`.
+2. `modules/<id>/index.js`: `export default { tabs, mount({view, right, tab, ctx}), widgets({card, ctx}) }`.
+   `mount` fills the page and returns a cleanup function; `widgets` (optional) adds cards to Home.
+3. Optional `style.css`, and `backend.py` with `setup(app)`: `@app.route("GET", "things")` answers
+   `/api/<id>/things`; use `app.cache.get(key, seconds, fn)` for downloads and `app.store` for data.
+
+It then shows in the sidebar and in Settings after a deploy.

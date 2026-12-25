@@ -7,7 +7,7 @@ home Wi-Fi can't reach it: the server listens on loopback and `tailscale serve` 
 | Module | What it does | Where the data comes from |
 |---|---|---|
 | News | Headlines, live channels, market heatmaps | Outlets' RSS feeds (Google News for CNN, MS NOW, AP, Reuters), YouTube, TradingView's scanner |
-| Grad Atlas | The study-abroad site, with progress stored on the tablet | One HTML file copied by the deploy script; not in this repository |
+| Grad Atlas | Study-abroad plan, programs, scholarships and saved list | One JSON file the deploy script makes from the Grad Atlas project; not in this repository |
 | Space | Satellites, night sky, launches, space news | CelesTrak, Launch Library 2, NOAA SWPC, APOD, space news feeds |
 | Goals | Goals with steps, due dates, areas and notes | The tablet's own database |
 
@@ -20,15 +20,16 @@ TradingView's scanner and YouTube's channel pages are not official APIs. If the 
 scripts/deploy-web.sh       # runs the tests, copies web/, restarts, prints the address
 ```
 
-`web/local.env` (not in Git) holds `ATLAS_HTML=/path/to/atlas/dist/index.html`, so each deploy also
-updates Grad Atlas. Only the first run, or a changed service file, needs the sudo password.
+`web/local.env` (not in Git) holds `ATLAS_DIR=/path/to/grad-atlas`, the folder with its `data.js`,
+`more.js` and so on. Each deploy turns them into `atlas.json` (`deploy/atlas-data.mjs`), so edits
+there show up here. Only the first run, or a changed service file, needs the sudo password.
 
 ```sh
 ssh tablet sudo systemctl stop sloppy-web.service    # also: start, restart (no password)
 ssh -t tablet sudo journalctl -u sloppy-web -f       # logs
 ```
 
-On the tablet: code in `/srv/sloppy-web/app`, the Grad Atlas page in `/srv/sloppy-web/content`, and the
+On the tablet: code in `/srv/sloppy-web/app`, the Grad Atlas content in `/srv/sloppy-web/content`, and the
 database, 14 daily backups and the download cache in `/var/lib/sloppy-web`.
 
 ## Run it on a PC
@@ -43,7 +44,12 @@ python3 -B -m unittest discover web/tests
 - `core.py` is the server: Python's standard library only, nothing to install. No build step for the pages.
 - Sources are fetched when a page asks, never on a timer, so an unused site costs no work. Old values
   show while a refresh runs and survive restarts (`Cache`).
-- The browser does the heavy work: SGP4 for all ~17,000 satellites, pass predictions, star positions.
+- The tablet's Wi-Fi driver only sends about 130 kB/s, so the browser does
+  as much as it can. Page files live under `/v/<version>/` and are downloaded once per version; use
+  relative imports to stay inside it. `quick()` in `lib.js` shows the last answer while a new one loads.
+- Pictures go from the outlet straight to the browser. `SIZES` in `lib.js` asks each outlet for a small
+  version; add a line there when a new source sends large ones.
+- The browser also does the maths: SGP4 for all ~17,000 satellites, pass predictions, star positions.
 - The service has its own throw-away user, no access to `/home`, and low CPU priority.
 - Requests are only answered for the tablet's own names, and changes need a header other sites can't send.
 

@@ -1,5 +1,5 @@
 // The heatmap: a squarified treemap. Area = company size, colour = price change.
-import { h, fill, icon, api, fail, ago, pct, num, seg, dialog, tip, memory, poll } from '/lib.js'
+import { h, fill, icon, api, fail, ago, pct, num, seg, dialog, tip, memory, poll } from '../../lib.js'
 
 const PERIODS = [['d', '1 day', 3], ['w', '1 week', 6], ['m', '1 month', 12], ['y', 'This year', 40]]
 export const moveClass = v => v > 0 ? 'up' : v < 0 ? 'down' : 'muted'

@@ -1,5 +1,5 @@
 // The shell: sidebar, routing, home page and settings. Modules live in /m/<id>/index.js.
-import { h, fill, icon, api, fail, toast, longDay, memory } from '/lib.js'
+import { h, fill, icon, api, fail, toast, longDay, memory } from './lib.js'
 
 const root = document.getElementById('app')
 const nav = h('nav.nav', { 'aria-label': 'Modules' })
@@ -23,10 +23,10 @@ const ctx = {
 async function load(m) {
   loaded[m.id] ||= (async () => {
     if (m.style) await new Promise(done => {
-      const l = h('link', { rel: 'stylesheet', href: `/m/${m.id}/style.css`, onload: done, onerror: done })
+      const l = h('link', { rel: 'stylesheet', href: new URL(`m/${m.id}/style.css`, import.meta.url).href, onload: done, onerror: done })
       document.head.append(l)
     })
-    return (await import(`/m/${m.id}/index.js`)).default
+    return (await import(`./m/${m.id}/index.js`)).default
   })()
   try { return await loaded[m.id] } catch (e) { delete loaded[m.id]; throw e }
 }

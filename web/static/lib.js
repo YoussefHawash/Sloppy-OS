@@ -44,12 +44,44 @@ const ICONS = {
   play: '<path d="M8 5.5l10.5 6.5L8 18.5z"/>', pause: '<path d="M8.5 5.5v13M15.5 5.5v13"/>',
   pin: '<path d="M12 21s6.5-6 6.5-11a6.5 6.5 0 0 0-13 0c0 5 6.5 11 6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   calendar: '<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+  download: '<path d="M12 4v11M7.5 11l4.5 4.500 4.500-4.500M5 19.500h14"/>',
   filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
 }
 export function icon(name) {
   const t = document.createElement('template')
   t.innerHTML = `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ICONS.module}</svg>`
   return t.content.firstChild
+}
+
+/* The link to the tablet is slow, so this browser keeps the last answer to big questions.
+   (IndexedDB, because the Cache API needs https.) */
+let store
+const kept = (mode, use) => (store ||= new Promise((done, no) => {
+  const r = indexedDB.open('sloppy-web', 1)
+  r.onupgradeneeded = () => r.result.createObjectStore('answers')
+  r.onsuccess = () => done(r.result); r.onerror = () => no(r.error)
+})).then(db => new Promise((done, no) => {
+  const r = use(db.transaction('answers', mode).objectStore('answers'))
+  r.onsuccess = () => done(r.result); r.onerror = () => no(r.error)
+}))
+const asking = {}, asked = new Set()
+
+/** Like api(path), but the first call answers at once with what this browser saw last time,
+    marked `stale`. The new answer is already on its way: call again to get it. */
+export async function quick(path) {
+  if (asking[path]) return asking[path]
+  const first = !asked.has(path)
+  asked.add(path)
+  let old = first && await kept('readonly', s => s.get(path)).catch(() => null)
+  if (old && Date.now() - old.at > 2 * 86400e3) old = null
+  // With something to show meanwhile, let the tablet finish collecting and answer once.
+  const fresh = asking[path] ||= api(path + (old || !first ? '?wait=1' : '')).then(d => {
+    kept('readwrite', s => s.put({ at: Date.now(), d }, path)).catch(() => {})
+    return d
+  }).finally(() => { delete asking[path] })
+  if (!old) return fresh
+  fresh.catch(() => {}) // the next call reports it
+  return { ...old.d, stale: true }
 }
 
 export async function api(path, { method = 'GET', body, signal } = {}) {
@@ -144,7 +176,8 @@ function outside(d, e) {
   return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
 }
 
-/** Polls `load` quickly while the tablet is still collecting, then every `idle` ms while visible. */
+/** Polls `load` quickly while the tablet is still collecting, then every `idle` ms while visible.
+    `load` returns whether to come back soon, or 'stale' when it showed an old answer. */
 export function poll(load, idle) {
   let timer, stopped = false, tries = 0
   const run = async () => {
@@ -153,7 +186,7 @@ export function poll(load, idle) {
     try { busy = await load() } catch (e) { if (!stopped) fail(e) }
     if (stopped) return
     tries = busy ? tries + 1 : 0
-    timer = setTimeout(tick, busy ? Math.min(1000 + tries * 300, 5000) : idle)
+    timer = setTimeout(tick, busy === 'stale' ? 0 : busy ? Math.min(1000 + tries * 300, 5000) : idle)
   }
   const tick = () => document.hidden ? (timer = setTimeout(tick, 5000)) : run()
   run()
@@ -166,9 +199,35 @@ function markRead(url, el) {
   seen.add(url); el.classList.add('read')
   memory.set('read', [...seen].slice(-1500))
 }
-function picture(src) {
-  const img = h('img', { src, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' })
-  img.onerror = () => img.remove()
+/* Pictures go straight from the outlet to this browser, never through the tablet. Feeds link
+   to originals of up to 30 MB, so ask each outlet for the size that is needed instead.
+   [address contains, pattern, small (about 300 px), large (about 900 px)] */
+const SIZES = [
+  ['static01.nyt.com', /-(mediumSquareAt3X|mediumThreeByTwo\d+|superJumbo)(-v\d+)?(\.\w+)$/, '-mediumThreeByTwo440$3', '-jumbo$3'],
+  // A still .jpg of an animated .gif is a hundredth of its size.
+  ['s-nbcnews.com', /\/t_fit_1500w\/(.+)\.gif$/, '/t_fit-400w/$1.jpg', '/t_fit-760w/$1.jpg'],
+  ['s-nbcnews.com', /\/t_fit_1500w\//, '/t_fit-400w,f_auto,q_auto:eco/', '/t_fit-760w,f_auto,q_auto:eco/'],
+  ['images.mktw.net', /(\/im-\d+)$/, '$1?width=300', '$1?width=900'],
+  ['e3.365dm.com', /\/1920x1080\//, '/384x216/', '/768x432/'],
+  ['s.france24.com', /\/w:\d+\//, '/w:320/', '/w:1024/'],
+  ['foxnews.com', /\/1200\/675\//, '/320/180/', '/720/405/'],
+  ['s.abcnews.com', /_992\.(\w+)$/, '_384.$1', '_992.$1'],
+  ['ichef.bbci.co.uk', /\/standard\/\d+\//, '/standard/240/', '/standard/800/'],
+  ['futurecdn.net', /-1920-80\./, '-320-80.', '-970-80.'],
+  ['i0.wp.com', /\?.*$/, '?w=300&ssl=1', '?w=900&ssl=1'],
+  ['b-cdn.net/csz', /\/800a\//, '/175u/', '/800a/'],
+  ['images-assets.nasa.gov', /~(large|orig)\.(\w+)(\?.*)?$/, '~small.$2', '~medium.$2'],
+]
+export function sized(src, large) {
+  const rule = SIZES.find(([host, pattern]) => src.includes(host) && pattern.test(src))
+  if (!rule) return src
+  return src.replace(rule[1], rule[large ? 3 : 2])
+}
+function picture(src, large) {
+  const small = sized(src, large)
+  const img = h('img', { src: small, alt: '', loading: large ? 'eager' : 'lazy', fetchpriority: large ? 'high' : null, decoding: 'async', referrerpolicy: 'no-referrer' })
+  // An outlet may change its addresses; then the original is better than nothing.
+  img.onerror = () => { if (img.src === src || small === src) img.remove(); else img.src = src }
   return img
 }
 export function article(a, name, { saved, onsave, summary = true } = {}) {
@@ -183,7 +242,7 @@ export function article(a, name, { saved, onsave, summary = true } = {}) {
 }
 export function leadArticle(a, name) {
   const el = h('article.lead')
-  add(el, [picture(a.image), h('div.txt', h('div.meta', `${name} · ${ago(a.time)}`),
+  add(el, [picture(a.image, true), h('div.txt', h('div.meta', `${name} · ${ago(a.time)}`),
     h('h3', h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer', onclick: () => markRead(a.url, el) }, a.title)))])
   return el
 }

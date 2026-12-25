@@ -121,7 +121,12 @@ def indices():
 
 
 def articles(url):
-    return feeds.google_news(url[7:]) if url.startswith("google:") else feeds.feed(url)
+    items = feeds.google_news(url[7:]) if url.startswith("google:") else feeds.feed(url)
+    for a in items:
+        # Politico links to camera files of up to 10 MB and offers no smaller size.
+        if a["image"] and "static.politico.com/" in a["image"] and not 0 < feeds.size(a["image"]) < 400_000:
+            a["image"] = None
+    return items
 
 
 def key(title):
@@ -143,7 +148,11 @@ def setup(app):
             if sid in hidden:
                 continue
             jobs.append((info, *cache.want(f"news-{sid}", 600, lambda u=url: articles(u), force)))
+        running = {f"news-{i['id']}": job for i, _, job in jobs if job}
+        done = cache.settle(running) if req.query.get("wait") else {}
         for info, item, job in jobs:
+            if fresh := done.get(f"news-{info['id']}"):
+                item, job = fresh, None
             info.update(at=item["at"] or None, error=item["error"], loading=job is not None)
             for a in item["value"] or []:
                 items.append({**a, "source": info["id"]})

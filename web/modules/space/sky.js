@@ -1,7 +1,7 @@
 // The night sky from the user's place: stars, constellations, planets and satellites.
 // Stereographic view of the dome; drag to look around, scroll to zoom.
-import * as A from '/vendor/astro.js'
-import { h, fill, icon, clock, near, memory } from '/lib.js'
+import * as A from '../../vendor/astro.js'
+import { h, fill, icon, clock, near, memory } from '../../lib.js'
 import { group, look, observer, passes, compass, sunlit, sunDir, DEG } from './orbits.js'
 
 const BODIES = [['Sun', '#ffd76a', 13], ['Moon', '#e9edf2', 12], ['Venus', '#fff3d1', 5.5], ['Jupiter', '#f3dcb7', 5], ['Mars', '#ff9466', 4], ['Saturn', '#ecd9a4', 4], ['Mercury', '#d9d3c9', 3.4], ['Uranus', '#a9e3e6', 2.4], ['Neptune', '#8fb0ff', 2.2]]
@@ -265,7 +265,7 @@ export function skyView({ view, ctx }) {
       !best.length && h('p.small.muted', 'No bright passes tonight.'))
   }
   compute()
-  const ready = sky ? Promise.resolve() : fetch('/vendor/sky.json').then(r => r.json()).then(d => { sky = d })
+  const ready = sky ? Promise.resolve() : fetch(new URL('../../vendor/sky.json', import.meta.url)).then(r => r.json()).then(d => { sky = d })
   ready.then(() => { if (!sky.v) prepare(); redraw() }).catch(() => {})
   document.fonts?.load('500 13px Geist').then(redraw)
   setTimeout(() => { if (!abort.signal.aborted) findPasses(plan()).catch(e => { if (!abort.signal.aborted) fill(tonight, h('p.small.muted', e.message)) }) }, 60)

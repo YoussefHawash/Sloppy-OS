@@ -1,7 +1,7 @@
 /* Sloppy Web. Colours follow ui/theme.slint, so the site and the tablet match. */
-@font-face{font-family:Geist;src:url(/vendor/geist-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-@font-face{font-family:Geist;src:url(/vendor/geist-latin-ext-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+0100-02BA,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C0}
-@font-face{font-family:"Geist Mono";src:url(/vendor/geist-mono-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:Geist;src:url(vendor/geist-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:Geist;src:url(vendor/geist-latin-ext-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+0100-02BA,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C0}
+@font-face{font-family:"Geist Mono";src:url(vendor/geist-mono-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
 :root{
   color-scheme:dark;
   --bg:#07090c;--panel:#0c1015;--surface:#121820;--hover:#19212b;
@@ -108,6 +108,16 @@ dialog h2{margin-bottom:6px}
 dialog .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
 .tip{position:fixed;z-index:40;pointer-events:none;padding:9px 12px;border-radius:9px;background:#1b2530;border:1px solid var(--line-hi);box-shadow:0 8px 24px #0009;font-size:13px;line-height:1.45;max-width:300px}
 .tip b{font-weight:600}
+
+/* round tick boxes and short rows */
+.check{appearance:none;width:22px;height:22px;border-radius:50%;border:1.8px solid #52647a;cursor:pointer;flex:none;margin:0;display:grid;place-items:center}
+.check:hover{border-color:var(--accent)}
+.check:checked{background:var(--accent);border-color:var(--accent)}
+.check:checked::after{content:"";width:9px;height:5px;border:solid var(--accent-ink);border-width:0 0 2.2px 2.2px;transform:rotate(-45deg) translate(1px,-1px)}
+.check.sm{width:19px;height:19px;border-radius:6px}
+.mini{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+.mini:first-child{border-top:0}
+.mini .txt{flex:1;min-width:0}
 
 /* article lists, used by News and Space */
 .articles{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));column-gap:36px}

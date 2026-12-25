@@ -1,6 +1,6 @@
-import { h, fill, icon, api, toast, fail, ago, article, leadArticle, player, poll, seg, dialog, memory } from '/lib.js'
+import { h, fill, icon, api, quick, toast, fail, ago, article, leadArticle, player, poll, seg, dialog, memory } from '../../lib.js'
 import { markets, moveClass } from './markets.js'
-import { pct, num } from '/lib.js'
+import { pct, num } from '../../lib.js'
 
 const SECTIONS = [['all', 'All'], ['us', 'US'], ['world', 'World'], ['business', 'Business'], ['tech', 'Tech'], ['saved', 'Saved']]
 const PAGE = 40
@@ -38,7 +38,7 @@ function articles({ view, right }) {
       : data.articles.filter(a => (section === 'all' || sect[a.source] === section) && (!only || a.source === only) && hit(a))
     const failed = data.sources.filter(s => s.on && s.error && !s.count)
     const last = Math.max(0, ...data.sources.map(s => s.at || 0))
-    fill(state, data.loading ? 'Updating…' : last ? `Updated ${ago(last) === 'now' ? 'just now' : ago(last) + ' ago'}` : '')
+    fill(state, data.loading || data.stale ? 'Updating…' : last ? `Updated ${ago(last) === 'now' ? 'just now' : ago(last) + ' ago'}` : '')
     if (!items.length) {
       return fill(list, h('div.empty', data.loading && section !== 'saved' ? [h('div.spin'), h('p', 'Collecting headlines…')]
         : section === 'saved' && !search ? [h('h2', 'Nothing saved yet'), h('p', 'Use the bookmark on any headline to keep it here.')]
@@ -77,12 +77,12 @@ function articles({ view, right }) {
   }
 
   async function get(force) {
-    const [d, s] = await Promise.all([api('news/articles' + (force ? '?refresh=1' : '')), saved.length ? null : api('news/saved')])
+    const [d, s] = await Promise.all([force ? api('news/articles?refresh=1') : quick('news/articles'), saved.length ? null : api('news/saved')])
     data = d
     if (s) saved = s.saved
     // Redrawing under the pointer would move what the user is about to click.
     draw()
-    return d.loading > 0
+    return d.stale ? 'stale' : d.loading > 0
   }
   const refresh = () => get(true).then(() => setTimeout(() => loop.now(), 1200)).catch(fail)
   draw()
@@ -147,12 +147,12 @@ export default {
     card(0, 'Headlines', ['#/news/articles', 'All news'], list)
     const m = card(1, 'Markets', ['#/news/markets', 'Heatmap'], ticks)
     const loop = poll(async () => {
-      const d = await api('news/articles')
+      const d = await quick('news/articles')
       const names = Object.fromEntries(d.sources.map(s => [s.id, s.name])), per = {}, top = []
       for (const a of d.articles) if (top.length < 7 && (per[a.source] = (per[a.source] || 0) + 1) < 2) top.push(a)
       if (top.length) fill(list, top.map(a => article(a, names[a.source], { summary: false })))
       else if (!d.loading) fill(list, h('p.muted', 'No headlines came through. Check the tablet\'s internet connection.'))
-      return d.loading > 0
+      return d.stale ? 'stale' : d.loading > 0
     }, 10 * 60000)
     const loop2 = poll(async () => {
       try {

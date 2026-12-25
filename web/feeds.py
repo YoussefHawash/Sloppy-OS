@@ -1,12 +1,14 @@
 """RSS/Atom parsing and YouTube live lookup, shared by the news and space modules."""
 import email.utils
+import functools
 import html
 import re
 import urllib.parse
+import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
-from core import fetch
+from core import UA, fetch
 
 ATOM = "{http://www.w3.org/2005/Atom}"
 MEDIA = "{http://search.yahoo.com/mrss/}"
@@ -102,6 +104,16 @@ def parse(data, limit=40):
         })
     out.sort(key=lambda a: -(a["time"] or 0))
     return out[:limit]
+
+
+@functools.lru_cache(500)
+def size(url):
+    """How many bytes a picture has, without downloading it. 0 when the site won't say."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, method="HEAD", headers={"User-Agent": UA}), timeout=8) as r:
+            return int(r.headers.get("Content-Length") or 0)
+    except (OSError, ValueError):
+        return 0
 
 
 def feed(url, limit=40):

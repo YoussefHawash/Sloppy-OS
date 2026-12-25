@@ -1,8 +1,8 @@
 // The satellite globe. Earth-fixed frame: the globe stands still and the Sun moves.
-import * as T from '/vendor/globe.js'
-import { feature, mesh } from '/vendor/topo.js'
-import { gstime, eciToEcf, geodeticToEcf } from '/vendor/sat.js'
-import { h, fill, icon, api, fail, clock, day, near, seg } from '/lib.js'
+import * as T from '../../vendor/globe.js'
+import { feature, mesh } from '../../vendor/topo.js'
+import { gstime, eciToEcf, geodeticToEcf } from '../../vendor/sat.js'
+import { h, fill, icon, api, fail, clock, day, near, seg } from '../../lib.js'
 import { group, eci, ground, sunDir, sunlit, passes, compass, observer, rec, RE, DEG } from './orbits.js'
 
 const K = 1 / RE // scene units: Earth's radius = 1
@@ -14,7 +14,7 @@ const classOf = s => s.period < 128 ? 0 : s.period < 1200 ? 1 : 2
 let earthTexture
 async function texture() {
   if (earthTexture) return earthTexture
-  const topo = await (await fetch('/vendor/countries-50m.json')).json()
+  const topo = await (await fetch(new URL('../../vendor/countries-50m.json', import.meta.url))).json()
   const W = 4096, H = 2048, c = document.createElement('canvas')
   c.width = W; c.height = H
   const g = c.getContext('2d'), X = lon => (lon + 180) / 360 * W, Y = lat => (90 - lat) / 180 * H

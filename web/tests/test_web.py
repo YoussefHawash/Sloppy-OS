@@ -1,6 +1,8 @@
 """python3 -m unittest discover web/tests"""
+import gzip
 import http.client
 import json
+import re
 import sys
 import tempfile
 import threading
@@ -21,7 +23,7 @@ class Site(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         state = Path(cls.tmp.name)
         (state / "content").mkdir()
-        (state / "content/atlas.html").write_text("<!doctype html><html><head><title>x</title></head><body></body></html>")
+        (state / "content/atlas.json").write_text('{"programs": [], "stages": []}')
         cls.app = core.App(state)
         cls.server = core.serve(cls.app, port=0)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
@@ -74,14 +76,44 @@ class Site(unittest.TestCase):
         self.assertEqual(self.call("PATCH", "/api/goals/goals/99999", {"title": "x"})[0], 404)
         self.assertEqual(self.call("GET", "/api/goals/goals")[0], 405)
 
-    def test_atlas_progress_is_restored_safely(self):
-        value = '{"tasks":["</script><script>alert(1)"]}'
-        self.assertEqual(self.call("PUT", "/api/atlas/progress", {"gradAtlas-v3": value})[0], 200)
-        page = self.call("GET", "/api/atlas/page", raw=True)[1].decode()
-        saved = page.split('id="sloppy-saved">')[1].split("</script>")[0]
-        self.assertEqual(json.loads(saved), {"gradAtlas-v3": value})
-        self.assertLess(page.index("bridge.js"), page.index("<title>"))
-        self.assertEqual(self.call("PUT", "/api/atlas/progress", {"other": "x"})[0], 400)
+    def test_atlas(self):
+        self.assertEqual(self.call("GET", "/api/atlas/data")[1], {"programs": [], "stages": []})
+        path = "/api/atlas/progress"
+        # What the original site stored is kept, including what this module doesn't use.
+        self.app.store.set("atlas", "gradAtlas-v3", '{"saved":["b1"],"tasks":["sim"],"stage":2}')
+        self.assertEqual(self.call("GET", path)[1], {"saved": ["b1"], "tasks": ["sim"]})
+        self.assertEqual(self.call("PATCH", path, {"kind": "saved", "id": "c4", "on": True})[1]["saved"], ["b1", "c4"])
+        self.assertEqual(self.call("PATCH", path, {"kind": "saved", "id": "c4", "on": True})[1]["saved"], ["b1", "c4"])
+        self.assertEqual(self.call("PATCH", path, {"kind": "tasks", "id": "sim", "on": False})[1]["tasks"], [])
+        self.assertEqual(json.loads(self.app.store.get("atlas", "gradAtlas-v3")), {"saved": ["b1", "c4"], "tasks": [], "stage": 2})
+        self.assertEqual(self.call("PUT", path, {"saved": ["x"], "tasks": ["y", "y"]})[1], {"saved": ["x"], "tasks": ["y"]})
+        for body in ({"kind": "stage", "id": "a", "on": True}, {"kind": "saved", "id": 4, "on": True}, {"kind": "saved", "id": "a"}, {"kind": "saved", "on": True}):
+            self.assertEqual(self.call("PATCH", path, body)[0], 400, body)
+        for body in ({}, {"saved": []}, {"saved": "x", "tasks": []}, {"saved": [None], "tasks": []}):
+            self.assertEqual(self.call("PUT", path, body)[0], 400, body)
+
+    def test_browser_keeps_copies_safely(self):
+        def get(path, tag=None):
+            c = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+            c.request("GET", path, headers={"Accept-Encoding": "gzip", **({"If-None-Match": tag} if tag else {})})
+            r = c.getresponse()
+            data = r.read()
+            c.close()
+            return r.status, data, r.headers
+        page = get("/")[1]
+        page = (gzip.decompress(page) if page[:2] == b"\x1f\x8b" else page).decode()
+        version = re.search(r'src="(/v/[0-9a-f]{12})/app.js"', page)[1]
+        self.assertNotIn("@V@", page)
+        for file in ("/app.js", "/m/news/index.js", "/vendor/sat.js"):
+            status, _, headers = get(version + file)
+            self.assertEqual((status, "immutable" in headers["Cache-Control"]), (200, True), file)
+            self.assertEqual(get("/v/000000000000" + file)[2]["Cache-Control"], "no-cache")
+        self.assertEqual(get(version + "/m/goals/backend.py")[0], 404)
+        self.assertEqual(get(version + "/../core.py")[0], 404)
+        _, body, headers = get("/api/modules")
+        self.assertEqual(headers["Cache-Control"], "private, no-cache")
+        self.assertEqual(get("/api/modules", headers["ETag"])[:2], (304, b""))
+        self.assertEqual(get("/api/modules", '"old"')[:2], (200, body))
 
     def test_settings(self):
         self.assertEqual(self.call("PUT", "/api/settings", {"place": {"name": "Cairo", "lat": "30", "lon": 31}})[1]["place"]["lat"], 30)
@@ -105,9 +137,12 @@ class CacheTest(unittest.TestCase):
                 c.get("new", 60, lambda: 1 / 0)
             n = []
             jobs = [threading.Thread(target=lambda: c.get("one", 60, lambda: (n.append(1), time.sleep(.1)))) for _ in range(5)]
-            c2 = [j.start() for j in jobs]
+            [j.start() for j in jobs]
             [j.join() for j in jobs]
             self.assertEqual(len(n), 1)
+            slow, quick = c.want("slow", 60, lambda: time.sleep(.5))[1], c.want("quick", 60, lambda: 7)[1]
+            done = c.settle({"slow": slow, "quick": quick}, .2)
+            self.assertEqual((list(done), done["quick"]["value"]), (["quick"], 7))
             c.pool.shutdown()
 
 

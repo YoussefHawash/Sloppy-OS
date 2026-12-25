@@ -1,15 +1,21 @@
 #!/bin/sh
 # Install or update Sloppy Web (web/) on the tablet.
 #   scripts/deploy-web.sh                       test, copy, restart
-#   ATLAS_HTML=/path/index.html scripts/...     also copy the Grad Atlas page
+#   ATLAS_DIR=/path/to/grad-atlas scripts/...   also update the Grad Atlas content (needs node)
 # The first run (or a changed service file) asks for the tablet's sudo password; later
-# ones don't. web/local.env, kept out of Git, can set ATLAS_HTML and DECK_HOST.
+# ones don't. web/local.env, kept out of Git, can set ATLAS_DIR and DECK_HOST.
 set -eu
 cd "$(dirname "$0")/.."
 [ -f web/local.env ] && . ./web/local.env
 HOST=${DECK_HOST:-tablet}
 
 python3 -B -m unittest discover web/tests
+atlas=
+if [ -n "${ATLAS_DIR:-}" ]; then
+    atlas=$(mktemp)
+    trap 'rm -f "$atlas"' EXIT
+    node web/deploy/atlas-data.mjs "$ATLAS_DIR" >"$atlas" # stops here if the data has gaps
+fi
 
 # Root part: only when the service, its rule or the folder isn't in place yet.
 units=$(cat web/deploy/sloppy-web.service web/deploy/sloppy-web.sudoers | sha256sum | cut -d' ' -f1)
@@ -31,8 +37,8 @@ fi
 
 ssh "$HOST" 'mkdir -p /srv/sloppy-web/content && chmod 755 /srv/sloppy-web/content'
 rsync -rtz --delete --chmod=D755,F644 --exclude __pycache__ --exclude tests --exclude deploy --exclude README.md --exclude local.env web/ "$HOST":/srv/sloppy-web/app/
-if [ -n "${ATLAS_HTML:-}" ]; then
-    rsync -tz --chmod=F644 "$ATLAS_HTML" "$HOST":/srv/sloppy-web/content/atlas.html
+if [ -n "$atlas" ]; then
+    rsync -cz --chmod=F644 "$atlas" "$HOST":/srv/sloppy-web/content/atlas.json
 fi
 
 # The names it answers to: short name, tailnet name and tailnet address.

@@ -1,4 +1,4 @@
-import { h, fill, icon, api, fail, clock, near, countdown, article, leadArticle, poll, player } from '/lib.js'
+import { h, fill, icon, api, quick, fail, clock, near, countdown, article, leadArticle, poll, player } from '../../lib.js'
 
 const precise = l => /^(Second|Minute|Hour)$/i.test(l.precision)
 const title = l => l.mission || `${l.rocket || l.name}, payload not announced`
@@ -15,7 +15,7 @@ function launches({ view }) {
   const count = h('div.t')
   const tick = () => { if (next) count.textContent = next.time * 1000 > Date.now() ? countdown(next.time * 1000 - Date.now()) : 'Launching now' }
   const loop = poll(async () => {
-    const d = await api('space/launches')
+    const d = await quick('space/launches')
     const all = d.launches
     next = all.find(l => l.time && precise(l) && l.time * 1000 > Date.now() - 1800e3) || null
     fill(top, next && h('div.nextup', h('div.pic', { style: { backgroundImage: [next.photo, next.image].filter(Boolean).map(u => `url("${u}")`).join(',') } }), h('div.txt', h('div.muted', 'Next launch'), count, h('h2', title(next)),
@@ -25,6 +25,7 @@ function launches({ view }) {
     fill(list, all.filter(l => l !== next).map(l => h('article.launch', h('div', launchWhen(l)), l.image ? h('img', { src: l.image, alt: '', loading: 'lazy' }) : h('div.noimg'),
       h('div', h('h3', title(l)), h('div.small.dim', `${l.rocket} · ${l.provider} · ${l.site || l.pad}`), l.about && h('p', { title: l.about }, l.about)), h('div.state', { class: stateClass(l.status) }, stateText(l.status)))),
       !all.length && h('div.empty', 'No launches are listed right now.'))
+    return d.stale && 'stale'
   }, 15 * 60000)
   const timer = setInterval(tick, 1000)
   return () => { loop.stop(); clearInterval(timer) }
@@ -41,7 +42,7 @@ function news({ view }) {
     fill(list, lead && h('div.leads', { style: { gridTemplateColumns: '1fr' } }, leadArticle(lead, names[lead.source])), h('div.articles', { style: { gridTemplateColumns: 'repeat(auto-fill,minmax(360px,1fr))' } }, items.filter(a => a !== lead).slice(0, limit).map(a => article(a, names[a.source]))),
       items.length > limit && h('div', { style: { textAlign: 'center', marginTop: '26px' } }, h('button.btn', { onclick: () => { limit += 30; draw() } }, 'Show more')))
   }
-  const loop = poll(async () => { data = await api('space/news'); draw(); return data.loading > 0 }, 10 * 60000)
+  const loop = poll(async () => { data = await quick('space/news'); draw(); return data.stale ? 'stale' : data.loading > 0 }, 10 * 60000)
   api('space/today').then(({ picture: p, weather: w }) => {
     if (p) fill(pic, h('h2', "NASA's picture of the day"), h('a', { href: p.url, target: '_blank', rel: 'noopener noreferrer' }, p.image && h('img', { src: p.image, alt: p.title, referrerpolicy: 'no-referrer' }), h('h3', p.title)), p.summary && h('p.small.muted', p.summary))
     if (w?.length) {

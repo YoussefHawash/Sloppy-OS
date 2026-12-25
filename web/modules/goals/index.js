@@ -1,4 +1,4 @@
-import { h, fill, icon, api, fail, toast, memory } from '/lib.js'
+import { h, fill, icon, api, fail, toast, memory } from '../../lib.js'
 
 const today = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()) }
 const daysLeft = due => { const [y, m, d] = due.split('-').map(Number); return Math.round((new Date(y, m - 1, d) - today()) / 86400000) }

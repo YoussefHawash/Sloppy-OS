@@ -65,9 +65,16 @@ def launches():
             "pad": pad.get("name", ""), "site": (pad.get("location") or {}).get("name", ""),
             "map": feeds.link(pad.get("map_url")),
             "image": feeds.link(image.get("thumbnail_url") or image.get("image_url")),
-            "photo": feeds.link(image.get("image_url")),
+            "photo": None, "original": feeds.link(image.get("image_url")),
             "video": feeds.link(vids[0]) if vids else None,
         })
+    # The page shows one large photo, of the next launch. Some originals are 10 MB, so skip those.
+    for l in out[:4]:
+        original = l["original"]
+        if original and 0 < feeds.size(original) < 1_500_000:
+            l["photo"] = original
+    for l in out:
+        del l["original"]
     return out
 
 
@@ -111,8 +118,12 @@ def setup(app):
     def get_news(req):
         force = req.query.get("refresh") == "1"
         out, sources = [], []
+        jobs = {sid: cache.want(f"space-{sid}", 1200, lambda u=url: feeds.feed(u, 30), force) for sid, (_, url) in FEEDS.items()}
+        done = cache.settle({f"space-{s}": job for s, (_, job) in jobs.items() if job}) if req.query.get("wait") else {}
         for sid, (name, url) in FEEDS.items():
-            item, job = cache.want(f"space-{sid}", 1200, lambda u=url: feeds.feed(u, 30), force)
+            item, job = jobs[sid]
+            if fresh := done.get(f"space-{sid}"):
+                item, job = fresh, None
             sources.append({"id": sid, "name": name, "error": item["error"], "loading": job is not None})
             out += [{**a, "source": sid} for a in item["value"] or []]
         out.sort(key=lambda a: -(a["time"] or 0))

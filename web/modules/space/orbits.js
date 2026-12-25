@@ -1,6 +1,6 @@
 // Orbit maths shared by the globe, the sky and Home. Positions use SGP4 (satellite.js).
-import { json2satrec, propagate, gstime, eciToEcf, eciToGeodetic, ecfToLookAngles, sunPos, jday } from '/vendor/sat.js'
-import { api } from '/lib.js'
+import { json2satrec, propagate, gstime, eciToEcf, eciToGeodetic, ecfToLookAngles, sunPos, jday } from '../../vendor/sat.js'
+import { api } from '../../lib.js'
 
 export const RE = 6371, DEG = Math.PI / 180
 const cache = {}

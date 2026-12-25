@@ -21,7 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -174,6 +174,12 @@ class Cache:
                 self.running[key] = job
             return dict(item), job
 
+    def settle(self, jobs, seconds=6):
+        """Give running refreshes a moment. Returns {key: item} of those that finished."""
+        wait([j for j in jobs.values()], seconds)
+        with self.lock:
+            return {k: dict(self.items[k]) for k, j in jobs.items() if j.done()}
+
     def get(self, key, ttl, fn, wait=30, force=False, retry=RETRY):
         """The value. A slightly old one is returned at once while a refresh runs; with
         nothing to show, or something long out of date, this waits for the refresh."""
@@ -292,7 +298,7 @@ class App:
         self.routes, self.modules, self.files = [], [], {}
         self.started = time.time()
         self.hosts = {"localhost", "127.0.0.1", "::1"} | set(filter(None, os.environ.get("SLOPPY_WEB_HOSTS", "").lower().split(",")))
-        self._cpu = None
+        self._cpu, self._version = None, (0, "")
         self._load_modules()
         self.routes += [
             ("GET", re.compile("/api/modules"), lambda r: {"modules": self.modules}),
@@ -382,9 +388,23 @@ class App:
         name = name[1:].split("]")[0] if name.startswith("[") else name.split(":")[0]
         return name in self.hosts
 
+    def version(self):
+        """Changes whenever any page file does. It is part of their addresses, so a
+        browser can keep them for good and still notice an update at once."""
+        checked, value = self._version
+        if time.monotonic() - checked < 2:
+            return value
+        h = hashlib.sha256()
+        for base in (ROOT / "static", ROOT / "modules"):
+            for f in sorted(base.rglob("*")):
+                if f.is_file() and f.suffix not in (".py", ".pyc"):
+                    s = f.stat()
+                    h.update(f"{f.relative_to(ROOT)} {s.st_size} {s.st_mtime_ns}\n".encode())
+        self._version = time.monotonic(), h.hexdigest()[:12]
+        return self._version[1]
+
     def static(self, path):
-        if path == "/":
-            path = "/index.html"
+        path = re.sub(r"^/v/[0-9a-f]{12}(?=/)", "", path)
         m = re.fullmatch(r"/m/([a-z0-9-]+)/(.+)", path)
         base = ROOT / "modules" / m[1] if m else ROOT / "static"
         file = (base / (m[2] if m else path[1:])).resolve()
@@ -415,9 +435,7 @@ def handler(app):
             accepts = "gzip" in self.headers.get("Accept-Encoding", "")
             if gzipped and not accepts:
                 body, gzipped = gzip.decompress(body), False
-            elif not gzipped and accepts and len(body) > 1400 and ctype.startswith(("application/json", "text/")):
-                body, gzipped = gzip.compress(body, 5), True
-            self.send_response(status)
+            zip_it = not gzipped and accepts and len(body) > 1400 and ctype.startswith(("application/json", "text/"))
             h = {"Content-Type": ctype, "Content-Length": str(len(body)), "Cache-Control": "no-store",
                  "Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff",
                  # YouTube's player needs an origin to embed; nobody gets the full URL.
@@ -425,11 +443,31 @@ def handler(app):
             if gzipped:
                 h["Content-Encoding"] = "gzip"
             h.update(headers or {})
+            if status == 200 and self.command == "GET" and h["Cache-Control"] == "no-store":
+                # The browser keeps a copy but asks first; "not changed" is a tiny answer.
+                h["Cache-Control"], h["ETag"] = "private, no-cache", self.tag(body)
+                if self.headers.get("If-None-Match") == h["ETag"]:
+                    return self.unchanged(h["ETag"], h["Cache-Control"])
+            if zip_it:
+                body = gzip.compress(body, 5)
+                h["Content-Encoding"] = "gzip"
+                h["Content-Length"] = str(len(body))
+            self.send_response(status)
             for k, v in h.items():
                 self.send_header(k, v)
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(body)
+
+        @staticmethod
+        def tag(body):
+            return '"' + hashlib.sha256(body).hexdigest()[:20] + '"'
+
+        def unchanged(self, tag, control):
+            self.send_response(304)
+            self.send_header("ETag", tag)
+            self.send_header("Cache-Control", control)
+            self.end_headers()
 
         def fail(self, status, message):
             self.reply(status, json.dumps({"error": message}).encode())
@@ -464,14 +502,16 @@ def handler(app):
                             return self.reply(200, json.dumps(out, separators=(",", ":")).encode())
                 if known:
                     return self.fail(405, "That action isn't available here.")
+                if method == "GET" and path in ("/", "/index.html"):
+                    page = (ROOT / "static/index.html").read_text().replace("@V@", app.version())
+                    return self.reply(200, page.encode(), "text/html; charset=utf-8")
                 if method == "GET" and not path.startswith("/api/") and (hit := app.static(path)):
                     _, data, ctype, zipped, tag = hit
-                    headers = {"ETag": tag, "Cache-Control": "no-cache"}
+                    # An older page asking under its old version must not keep a newer file.
+                    keep = path.startswith("/v/") and path.split("/")[2] == app.version()
+                    headers = {"ETag": tag, "Cache-Control": "public, max-age=31536000, immutable" if keep else "no-cache"}
                     if self.headers.get("If-None-Match") == tag:
-                        self.send_response(304)
-                        self.send_header("ETag", tag)
-                        self.send_header("Cache-Control", "no-cache")
-                        return self.end_headers()
+                        return self.unchanged(tag, headers["Cache-Control"])
                     return self.reply(200, data, ctype, headers, zipped)
                 self.fail(404, "Not found.")
             except HttpError as e:

@@ -60,6 +60,7 @@ ssh -t "$HOST" 'sudo sh -c "
     udevadm trigger --subsystem-match=backlight --action=add
     systemctl daemon-reload
     systemctl enable assistant.service
+    systemctl try-restart sloppy-home.service || true # the web app's Smart Home helper, same program
     # Never hang here: if systemd waits on the /dev/console lock (held by the
     # USB-serial login), restart that login so the lock is released.
     if ! timeout 25 systemctl restart assistant.service; then

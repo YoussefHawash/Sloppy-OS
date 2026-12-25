@@ -9,7 +9,10 @@
 //!
 //! The tailnet list is polled every 5 s while the page is open and the screen is on;
 //! switches stay connected while the screen is on.
+//!
+//! bridge.rs offers the same controls to the web app (web/modules/smarthome).
 
+pub mod bridge;
 mod iot;
 mod power;
 pub mod tuya;
@@ -128,12 +131,22 @@ fn say(m: &mut Model, text: impl Into<String>, error: bool) {
 
 // ---------------------------------------------------------------- tailnet
 
-fn os_icon(p: &Peer) -> &'static str {
+/// What sort of machine a peer is.
+fn kind(p: &Peer) -> &'static str {
     let name = p.name.to_lowercase();
     match p.os.as_str() {
-        "iOS" | "android" => ICON_PHONE,
-        "macOS" => ICON_LAPTOP,
-        _ if name.contains("vps") || name.contains("server") => ICON_SERVER,
+        "iOS" | "android" => "phone",
+        "macOS" => "laptop",
+        _ if name.contains("vps") || name.contains("server") => "server",
+        _ => "desktop",
+    }
+}
+
+fn os_icon(p: &Peer) -> &'static str {
+    match kind(p) {
+        "phone" => ICON_PHONE,
+        "laptop" => ICON_LAPTOP,
+        "server" => ICON_SERVER,
         _ => ICON_DESKTOP,
     }
 }
@@ -308,13 +321,10 @@ fn act(id: &str, doing: String, work: impl FnOnce() -> Result<String, String> + 
 
 // ---------------------------------------------------------------- switches
 
-fn start_iot() {
-    let (devices, error) = match iot::load() {
-        Ok(d) => (d, None),
-        Err(e) => (Vec::new(), Some(e)),
-    };
+/// One entry per on/off control of each configured device.
+fn switches_of(devices: &[iot::DevConf]) -> Vec<Switch> {
     let mut switches = Vec::new();
-    for d in &devices {
+    for d in devices {
         let dps = iot::switch_dps(d);
         let many = dps.len() > 1;
         // Never renamed in Smart Life: the product name is too long for a card.
@@ -331,6 +341,15 @@ fn start_iot() {
             });
         }
     }
+    switches
+}
+
+fn start_iot() {
+    let (devices, error) = match iot::load() {
+        Ok(d) => (d, None),
+        Err(e) => (Vec::new(), Some(e)),
+    };
+    let switches = switches_of(&devices);
     let hint = match (&error, devices.is_empty()) {
         (Some(e), _) => e.clone(),
         (None, true) => "No lights yet. Add them from the PC with scripts/tuya-keys.py, then deploy.".into(),
@@ -342,7 +361,7 @@ fn start_iot() {
         m.switch_hint = hint;
         m.iot_started = started;
     });
-    iot::start(devices, screen_on(), |ev| post(move |m| apply(m, ev)));
+    iot::start(devices, screen_on(), |ev| post(move |m| apply(&mut m.switches, ev)));
 }
 
 thread_local! {
@@ -353,16 +372,16 @@ fn screen_on() -> bool {
     SCREEN.with(|s| s.borrow().as_ref().is_none_or(|s| s.is_on()))
 }
 
-fn apply(m: &mut Model, ev: iot::Event) {
+fn apply(switches: &mut [Switch], ev: iot::Event) {
     match ev {
         iot::Event::Online { id } => {
-            for s in m.switches.iter_mut().filter(|s| s.device == id) {
+            for s in switches.iter_mut().filter(|s| s.device == id) {
                 s.online = true;
                 s.error.clear();
             }
         }
         iot::Event::Offline { id, error } => {
-            for s in m.switches.iter_mut().filter(|s| s.device == id) {
+            for s in switches.iter_mut().filter(|s| s.device == id) {
                 s.online = false;
                 s.wanted = None;
                 if let Some(e) = &error {
@@ -371,7 +390,7 @@ fn apply(m: &mut Model, ev: iot::Event) {
             }
         }
         iot::Event::Dps { id, dps } => {
-            for s in m.switches.iter_mut().filter(|s| s.device == id) {
+            for s in switches.iter_mut().filter(|s| s.device == id) {
                 if let Some(v) = dps.get(&s.dp).and_then(Value::as_bool) {
                     s.confirmed = Some(v);
                     s.wanted = None;

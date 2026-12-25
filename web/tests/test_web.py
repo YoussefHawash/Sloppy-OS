@@ -2,7 +2,9 @@
 import gzip
 import http.client
 import json
+import os
 import re
+import socketserver
 import sys
 import tempfile
 import threading
@@ -24,6 +26,7 @@ class Site(unittest.TestCase):
         state = Path(cls.tmp.name)
         (state / "content").mkdir()
         (state / "content/atlas.json").write_text('{"programs": [], "stages": []}')
+        os.environ["SLOPPY_WEB_HOME"] = str(state / "home.sock")
         cls.app = core.App(state)
         cls.server = core.serve(cls.app, port=0)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
@@ -45,7 +48,7 @@ class Site(unittest.TestCase):
         return r.status, data if raw else json.loads(data)
 
     def test_modules_load(self):
-        self.assertEqual([m["id"] for m in self.call("GET", "/api/modules")[1]["modules"]], ["news", "atlas", "space", "goals"])
+        self.assertEqual([m["id"] for m in self.call("GET", "/api/modules")[1]["modules"]], ["news", "atlas", "space", "goals", "smarthome"])
 
     def test_only_own_names_and_own_pages(self):
         self.assertEqual(self.call("GET", "/api/modules", headers={"Host": "evil.example"})[0], 421)
@@ -75,6 +78,30 @@ class Site(unittest.TestCase):
             self.assertEqual(self.call("POST", "/api/goals/goals", body)[0], 400, body)
         self.assertEqual(self.call("PATCH", "/api/goals/goals/99999", {"title": "x"})[0], 404)
         self.assertEqual(self.call("GET", "/api/goals/goals")[0], 405)
+
+    def test_smart_home(self):
+        path = os.environ["SLOPPY_WEB_HOME"]
+        self.assertEqual(self.call("GET", "/api/smarthome/state")[0], 503)
+        asked, answers = [], {"state": {"switches": []}, "switch": {"on": True}, "sleep": {"error": "Sleep failed"}}
+
+        class Helper(socketserver.StreamRequestHandler):
+            def handle(self):
+                asked.append(json.loads(self.rfile.readline()))
+                self.wfile.write(json.dumps(answers[asked[-1]["op"]]).encode() + b"\n")
+        with socketserver.ThreadingUnixStreamServer(path, Helper) as helper:
+            threading.Thread(target=helper.serve_forever, daemon=True).start()
+            self.assertEqual(self.call("GET", "/api/smarthome/state"), (200, {"switches": []}))
+            light = {"device": "a", "dp": "1", "on": True}
+            self.assertEqual(self.call("POST", "/api/smarthome/switch", light), (200, {"on": True}))
+            self.assertEqual(self.call("POST", "/api/smarthome/sleep", {"device": "n1"}), (502, {"error": "Sleep failed"}))
+            self.assertEqual(asked[1:], [{"op": "switch", **light}, {"op": "sleep", "device": "n1"}])
+            for body in ({}, [], {**light, "on": 1}, {**light, "op": "sleep"}, {**light, "dp": 1}):
+                self.assertEqual(self.call("POST", "/api/smarthome/switch", body)[0], 400, body)
+            self.assertEqual(self.call("POST", "/api/smarthome/wake", {})[0], 400)
+            self.assertEqual(self.call("POST", "/api/smarthome/run", {"device": "n1"})[0], 404)
+            self.assertEqual(self.call("POST", "/api/smarthome/sleep", {"device": "n1"}, {"X-Sloppy-Web": ""})[0], 403)
+            self.assertEqual(len(asked), 3)
+            helper.shutdown()
 
     def test_atlas(self):
         self.assertEqual(self.call("GET", "/api/atlas/data")[1], {"programs": [], "stages": []})

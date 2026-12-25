@@ -1,6 +1,6 @@
 [Unit]
 Description=Sloppy Web (personal web app on the tailnet)
-Wants=network-online.target
+Wants=network-online.target sloppy-home.service
 After=network-online.target
 
 [Service]
@@ -15,6 +15,8 @@ RestartSec=5
 # It reads files from the internet, so it runs as its own throw-away user that can
 # only write its database (/var/lib/sloppy-web).
 DynamicUser=yes
+# Smart Home: may open the socket of sloppy-home.service, nothing more.
+SupplementaryGroups=sloppy-home
 StateDirectory=sloppy-web
 StateDirectoryMode=0700
 UMask=0077

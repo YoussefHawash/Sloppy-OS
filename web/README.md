@@ -9,6 +9,7 @@ home Wi-Fi can't reach it: the server listens on loopback and `tailscale serve` 
 | News | Headlines, live channels, market heatmaps | Outlets' RSS feeds (Google News for CNN, MS NOW, AP, Reuters), YouTube, TradingView's scanner |
 | Grad Atlas | Study-abroad plan, programs, scholarships and saved list | One JSON file the deploy script makes from the Grad Atlas project; not in this repository |
 | Space | Satellites, night sky, launches, space news | CelesTrak, Launch Library 2, NOAA SWPC, APOD, space news feeds |
+| Smart Home | Lights on and off; open Spotify, sleep, wake and SSH for every tailnet device | The tablet app's Smart Home module, through `sloppy-home.service` |
 | Goals | Goals with steps, due dates, areas and notes | The tablet's own database |
 
 TradingView's scanner and YouTube's channel pages are not official APIs. If the heatmap or the
@@ -52,6 +53,14 @@ python3 -B -m unittest discover web/tests
 - The browser also does the maths: SGP4 for all ~17,000 satellites, pass predictions, star positions.
 - The service has its own throw-away user, no access to `/home`, and low CPU priority.
 - Requests are only answered for the tablet's own names, and changes need a header other sites can't send.
+
+## Smart Home
+
+The web server has no keys and can't read `/home`. `sloppy-home.service` can: it runs
+`assistant home-bridge` (`src/modules/smarthome/bridge.rs`), the tablet app's own Smart Home code,
+with the same settings in `~/.config/assistant`. The server may only open its socket, which accepts a
+few fixed actions on devices that are already configured. The lights are connected only while a page
+that shows them is open. After changing the Rust side run `scripts/deploy.sh`.
 
 ## Adding a module
 

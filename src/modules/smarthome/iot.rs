@@ -131,7 +131,10 @@ pub fn start(devices: Vec<DevConf>, active: bool, notify: impl Fn(Event) + Send 
 /// Screen on: connect; screen off: drop every connection.
 pub fn set_active(on: bool) {
     let Some(hub) = HUB.get() else { return };
-    *hub.active.lock().unwrap() = on;
+    let was = std::mem::replace(&mut *hub.active.lock().unwrap(), on);
+    if on && was {
+        return; // waking the workers would cut their retry delays short
+    }
     hub.wake.notify_all();
     if !on {
         for s in hub.senders.lock().unwrap().values() {

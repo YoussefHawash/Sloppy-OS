@@ -3,6 +3,7 @@
 //!   assistant                     run the assistant (on the tablet)
 //!   assistant spotify-auth <id>   log in to Spotify once (on a computer with a browser)
 //!   assistant tuya <ip> <id> <key> [dp=value]   test a Tuya switch on the LAN
+//!   assistant home-bridge <socket>   serve Smart Home to the web app, without a screen
 
 mod devtools;
 mod modules;
@@ -42,6 +43,7 @@ fn main() {
         }
         Some("preview") => preview::run(&args[2..]),
         Some("tuya") => modules::smarthome::cli(&args[2..]),
+        Some("home-bridge") => modules::smarthome::bridge::run(&args[2..]),
         Some("-h") | Some("--help") => println!("usage: assistant [spotify-auth <client-id> [output.json]]"),
         _ => run(),
     }

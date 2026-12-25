@@ -1,0 +1,33 @@
+[Unit]
+Description=Smart Home helper for Sloppy Web (switch keys and SSH stay in here)
+After=network-online.target
+
+[Service]
+# The tablet app's own Smart Home code, without a screen. It reads the same files in
+# ~/.config/assistant, so it runs as the same user.
+ExecStart=/usr/local/bin/assistant home-bridge /run/sloppy-home/bridge.sock
+User=theta
+# Only the web server is in this group, so only it can open the socket.
+Group=sloppy-home
+RuntimeDirectory=sloppy-home
+RuntimeDirectoryMode=0750
+UMask=0007
+Environment=HOME=/home/theta
+Restart=always
+RestartSec=5
+
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+Nice=5
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

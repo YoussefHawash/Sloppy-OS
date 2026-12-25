@@ -1,2 +1,2 @@
 # Start, stop and update the web app without a password (scripts/deploy-web.sh).
-theta ALL=(root) NOPASSWD: /usr/bin/systemctl start sloppy-web.service, /usr/bin/systemctl stop sloppy-web.service, /usr/bin/systemctl restart sloppy-web.service
+theta ALL=(root) NOPASSWD: /usr/bin/systemctl start sloppy-web.service, /usr/bin/systemctl stop sloppy-web.service, /usr/bin/systemctl restart sloppy-web.service, /usr/bin/systemctl start sloppy-home.service, /usr/bin/systemctl stop sloppy-home.service, /usr/bin/systemctl restart sloppy-home.service

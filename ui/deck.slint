@@ -1,0 +1,731 @@
+// Sloppy Deck: pages of eight big buttons that control lights, music, the PC and the
+// tablet, with a music strip below. "Edit" turns a tap into opening the button editor.
+// State and work: src/modules/deck.
+import { Theme, Icons, Icon, IconButton, Button, Bar, Panel, Caption, SectionHeader, Led, Toast } from "theme.slint";
+import { T3Keyboard } from "t3-keyboard.slint";
+import { SpotifyState } from "spotify.slint";
+
+export struct DeckTile {
+    name: string,
+    detail: string,
+    icon: string,
+    tone: color,
+    on: bool,
+    // Bar along the bottom, 0..1; negative: none.
+    level: float,
+    // What it controls can be reached.
+    ready: bool,
+    busy: bool,
+    empty: bool,
+    moving: bool,
+}
+
+export struct DeckItem {
+    label: string,
+    icon: string,
+}
+
+export global DeckState {
+    in property <[string]> pages;
+    in property <int> page;
+    in property <[DeckTile]> tiles;
+    in property <bool> edit;
+    in property <bool> moving;
+    in property <bool> can-add-page;
+    in property <bool> can-delete-page;
+    in property <string> pc-name: "PC";
+    in property <bool> pc-online;
+    in property <string> pc-text;
+    in property <string> timer-text;
+    in property <string> message;
+    in property <bool> message-error;
+    in property <bool> confirm-open;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in property <string> confirm-yes;
+    // Button editor.
+    in property <bool> editor-open;
+    in property <bool> editor-new;
+    in property <string> draft-name;
+    in property <string> draft-icon;
+    in property <[DeckItem]> draft-steps;
+    in property <[string]> groups;
+    in property <int> group;
+    in property <string> group-hint;
+    in property <[DeckItem]> items;
+    // What the keyboard is naming: "", "button" or "page".
+    in-out property <string> naming;
+
+    callback select-page(int);
+    callback tap(int);
+    callback toggle-edit();
+    callback add-page();
+    callback delete-page();
+    callback answer(bool);
+    callback stop-timer();
+    callback dismiss();
+    callback select-group(int);
+    callback pick(int);
+    callback remove-step(int);
+    callback editor-save();
+    callback editor-clear();
+    callback editor-cancel();
+    callback editor-move();
+    callback named(string);
+    pure callback without-last(string) -> string;
+}
+
+global DeckIcons {
+    out property <string> plus: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z";
+    out property <string> pencil: "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z";
+    out property <string> spark: "M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z";
+    out property <string> clock: "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z";
+}
+
+// Small button of the top row.
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> on;
+    in property <color> tone: Theme.accent;
+    callback clicked();
+    width: row.preferred-width;
+    height: 40px;
+    border-radius: 11px;
+    border-width: 1px;
+    border-color: on ? tone.with-alpha(0.5) : Theme.line-hi;
+    background: ta.pressed ? Theme.pressed : (on ? tone.with-alpha(0.14) : Theme.surface);
+    row := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 8px;
+        if root.icon != "": Icon {
+            y: (40px - self.height) / 2;
+            width: 17px;
+            height: 17px;
+            d: root.icon;
+            fill: root.on ? root.tone : Theme.muted;
+        }
+        if root.text != "": Text {
+            text: root.text;
+            color: root.on ? root.tone : Theme.text;
+            font-size: 15px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+component TileView inherits Rectangle {
+    in property <DeckTile> t;
+    callback clicked();
+    border-radius: 18px;
+    border-width: t.moving ? 2px : 1px;
+    border-color: t.moving ? Theme.accent : (t.empty ? Theme.line : (t.on ? t.tone.with-alpha(0.5) : Theme.line-hi));
+    background: ta.pressed ? Theme.pressed : (t.empty ? transparent : (t.on ? t.tone.with-alpha(0.13) : Theme.surface));
+    clip: true;
+    if t.empty: Icon {
+        width: 26px;
+        height: 26px;
+        d: DeckIcons.plus;
+        fill: DeckState.edit ? Theme.muted : Theme.pressed;
+    }
+    if !t.empty: Rectangle {
+        opacity: t.ready ? 1 : 0.45;
+        Icon {
+            x: 20px;
+            y: 22px;
+            width: 40px;
+            height: 40px;
+            d: t.icon;
+            fill: t.on ? t.tone : #c2cfdb;
+        }
+        Text {
+            x: 20px;
+            y: parent.height - 78px;
+            width: parent.width - 36px;
+            text: t.name;
+            color: Theme.text;
+            font-size: 19px;
+            font-weight: 700;
+            overflow: elide;
+        }
+        Text {
+            x: 20px;
+            y: parent.height - 48px;
+            width: parent.width - 36px;
+            text: t.detail;
+            color: t.busy ? Theme.accent : (t.on ? t.tone : Theme.muted);
+            font-size: 14px;
+            overflow: elide;
+        }
+    }
+    if DeckState.edit && !t.empty: Icon {
+        x: parent.width - 36px;
+        y: 18px;
+        width: 18px;
+        height: 18px;
+        d: DeckIcons.pencil;
+        fill: Theme.muted;
+    }
+    if !DeckState.edit && t.busy: Led {
+        x: parent.width - 30px;
+        y: 22px;
+        tone: Theme.accent;
+    }
+    if t.level >= 0: Rectangle {
+        x: 20px;
+        y: parent.height - 15px;
+        width: parent.width - 40px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: Theme.surface-hi;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(t.level, 0, 1);
+            border-radius: 1.5px;
+            background: t.on ? t.tone : Theme.accent;
+        }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+component MusicStrip inherits Panel {
+    Icon {
+        x: 20px;
+        width: 24px;
+        height: 24px;
+        d: Icons.note;
+        fill: SpotifyState.playing ? Theme.spotify : Theme.muted;
+    }
+    Text {
+        x: 60px;
+        y: 13px;
+        width: 330px;
+        text: SpotifyState.song-title;
+        color: Theme.text;
+        font-size: 16px;
+        font-weight: 600;
+        overflow: elide;
+    }
+    Text {
+        x: 60px;
+        y: 38px;
+        width: 330px;
+        text: SpotifyState.status != "" ? SpotifyState.status : SpotifyState.artist + (SpotifyState.device-name != "" ? "  ·  " + SpotifyState.device-name : "");
+        color: SpotifyState.status != "" ? Theme.warn : Theme.muted;
+        font-size: 13px;
+        overflow: elide;
+    }
+    IconButton { x: 420px; size: 52px; icon-size: 28px; icon: Icons.prev; opacity: SpotifyState.can-prev ? 1 : 0.4; clicked => { SpotifyState.prev(); } }
+    IconButton { x: 480px; size: 52px; icon-size: 32px; icon: SpotifyState.playing ? Icons.pause : Icons.play; clicked => { SpotifyState.toggle-play(); } }
+    IconButton { x: 540px; size: 52px; icon-size: 28px; icon: Icons.next; opacity: SpotifyState.can-next ? 1 : 0.4; clicked => { SpotifyState.next(); } }
+    Icon {
+        x: 630px;
+        width: 20px;
+        height: 20px;
+        d: Icons.volume;
+        fill: Theme.muted;
+    }
+    Bar {
+        x: 664px;
+        y: (parent.height - self.height) / 2;
+        width: 170px;
+        opacity: SpotifyState.volume-supported ? 1 : 0.4;
+        value: SpotifyState.volume;
+        fill: Theme.spotify;
+        released(v) => { if SpotifyState.volume-supported { SpotifyState.set-volume(v); } }
+    }
+    Text {
+        x: 850px;
+        width: 44px;
+        text: round(SpotifyState.volume * 100) + "%";
+        color: Theme.muted;
+        font-family: Theme.mono;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+}
+
+// Rows you can drag to scroll and tap. One TouchArea lies over all rows, so a drag can
+// start anywhere (no fling, like the other lists on this screen).
+component PickList inherits Rectangle {
+    in property <[DeckItem]> items;
+    callback picked(int);
+    clip: true;
+    property <length> row-h: 50px;
+    property <length> col-w: self.width / 2;
+    property <int> rows: ceil(items.length / 2);
+    property <length> max-scroll: max(0px, rows * row-h - self.height);
+    property <length> offset: 0px;
+    property <length> start;
+    property <bool> dragged;
+    property <int> down: -1;
+    public function reset() {
+        offset = 0px;
+    }
+    function at(x: length, y: length) -> int {
+        return floor((y + root.offset) / root.row-h) * 2 + (x > root.col-w ? 1 : 0);
+    }
+    for it[i] in root.items: Rectangle {
+        x: mod(i, 2) * root.col-w;
+        y: floor(i / 2) * root.row-h - root.offset;
+        width: root.col-w - 8px;
+        height: root.row-h - 6px;
+        visible: self.y > -root.row-h && self.y < root.height;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Theme.line;
+        background: root.down == i && !root.dragged && ta.pressed ? Theme.pressed : Theme.surface;
+        Icon {
+            x: 12px;
+            width: 18px;
+            height: 18px;
+            d: it.icon;
+            fill: Theme.accent;
+        }
+        Text {
+            x: 42px;
+            width: parent.width - 50px;
+            text: it.label;
+            color: Theme.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    ta := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.start = root.offset;
+                root.dragged = false;
+                root.down = root.at(self.mouse-x, self.mouse-y);
+            }
+        }
+        moved => {
+            if abs(self.mouse-y - self.pressed-y) > 9px {
+                root.dragged = true;
+            }
+            if root.dragged {
+                root.offset = clamp(root.start - (self.mouse-y - self.pressed-y), 0px, root.max-scroll);
+            }
+        }
+        clicked => {
+            if !root.dragged && root.down >= 0 && root.down < root.items.length {
+                root.picked(root.down);
+            }
+        }
+    }
+    if root.max-scroll > 0: Rectangle {
+        x: parent.width - 4px;
+        y: (root.height - self.height) * (root.offset / root.max-scroll);
+        width: 3px;
+        height: max(30px, root.height * root.height / (root.rows * root.row-h));
+        border-radius: 1.5px;
+        background: Theme.accent.with-alpha(0.4);
+    }
+}
+
+component Editor inherits Rectangle {
+    background: Theme.bg;
+    TouchArea { }
+
+    // ---- Left: the button ----
+    Rectangle {
+        x: 24px;
+        y: 18px;
+        width: 340px;
+        height: 64px;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: Theme.line-hi;
+        background: name-ta.pressed ? Theme.pressed : Theme.surface;
+        Icon {
+            x: 16px;
+            width: 28px;
+            height: 28px;
+            d: DeckState.draft-icon;
+            fill: Theme.accent;
+        }
+        Text {
+            x: 60px;
+            width: parent.width - 104px;
+            text: DeckState.draft-name;
+            color: Theme.text;
+            font-size: 18px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Icon {
+            x: parent.width - 34px;
+            width: 17px;
+            height: 17px;
+            d: DeckIcons.pencil;
+            fill: Theme.muted;
+        }
+        name-ta := TouchArea { clicked => { DeckState.naming = "button"; } }
+    }
+    SectionHeader {
+        x: 24px;
+        y: 98px;
+        width: 340px;
+        text: "Steps";
+        note: DeckState.draft-steps.length > 1 ? "in this order" : "";
+    }
+    if DeckState.draft-steps.length == 0: Text {
+        x: 24px;
+        y: 130px;
+        width: 340px;
+        text: "Tap an action on the right. Add several to make a routine.";
+        color: Theme.muted;
+        font-size: 15px;
+        wrap: word-wrap;
+    }
+    for s[i] in DeckState.draft-steps: Rectangle {
+        x: 24px;
+        y: 126px + i * 42px;
+        width: 340px;
+        height: 38px;
+        border-radius: 9px;
+        background: Theme.surface;
+        Caption {
+            x: 12px;
+            text: i + 1;
+        }
+        Icon {
+            x: 34px;
+            width: 17px;
+            height: 17px;
+            d: s.icon;
+            fill: Theme.accent;
+        }
+        Text {
+            x: 62px;
+            width: parent.width - 110px;
+            text: s.label;
+            color: Theme.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        IconButton {
+            x: parent.width - 42px;
+            size: 38px;
+            icon-size: 16px;
+            icon: Icons.close;
+            tint: Theme.muted;
+            clicked => { DeckState.remove-step(i); }
+        }
+    }
+    HorizontalLayout {
+        x: 24px;
+        y: root.height - 70px;
+        width: 340px;
+        height: 52px;
+        spacing: 10px;
+        Button {
+            horizontal-stretch: 1;
+            text: "Save";
+            enabled: DeckState.draft-steps.length > 0;
+            tone: Theme.accent.with-alpha(0.16);
+            edge: Theme.accent.with-alpha(0.6);
+            text-color: Theme.accent;
+            clicked => { DeckState.editor-save(); }
+        }
+        if !DeckState.editor-new: Button { text: "Move"; clicked => { DeckState.editor-move(); } }
+        if !DeckState.editor-new: Button {
+            text: "Remove";
+            tone: Theme.danger.with-alpha(0.12);
+            edge: Theme.danger.with-alpha(0.45);
+            text-color: Theme.danger;
+            clicked => { DeckState.editor-clear(); }
+        }
+    }
+
+    // ---- Right: what it can do ----
+    Rectangle {
+        x: 388px;
+        y: 0;
+        width: 1px;
+        background: Theme.line;
+    }
+    HorizontalLayout {
+        x: 404px;
+        y: 18px;
+        height: 40px;
+        spacing: 0px;
+        for g[i] in DeckState.groups: Rectangle {
+            width: gt.preferred-width + 20px;
+            border-radius: 10px;
+            background: DeckState.group == i ? Theme.accent.with-alpha(0.14) : (g-ta.pressed ? Theme.surface-hi : transparent);
+            gt := Text {
+                text: g;
+                color: DeckState.group == i ? Theme.accent : Theme.muted;
+                font-size: 14px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            g-ta := TouchArea {
+                clicked => {
+                    list.reset();
+                    DeckState.select-group(i);
+                }
+            }
+        }
+    }
+    IconButton {
+        x: root.width - 52px;
+        y: 16px;
+        size: 44px;
+        icon-size: 20px;
+        icon: Icons.close;
+        tint: Theme.muted;
+        clicked => { DeckState.editor-cancel(); }
+    }
+    list := PickList {
+        x: 408px;
+        y: 72px;
+        width: root.width - 408px - 16px;
+        height: root.height - 72px - 18px;
+        items: DeckState.items;
+        picked(i) => { DeckState.pick(i); }
+    }
+    if DeckState.group-hint != "": Text {
+        x: 408px;
+        y: 92px;
+        width: 480px;
+        text: DeckState.group-hint;
+        color: Theme.muted;
+        font-size: 15px;
+        wrap: word-wrap;
+    }
+}
+
+// A line of text with the on-screen keyboard.
+component Naming inherits Rectangle {
+    background: #04060acc;
+    property <string> value;
+    TouchArea { clicked => { DeckState.naming = ""; } }
+    Rectangle {
+        x: 150px;
+        y: 150px;
+        width: parent.width - 300px;
+        height: 60px;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: Theme.accent.with-alpha(0.6);
+        background: Theme.panel;
+        Text {
+            x: 20px;
+            width: parent.width - 40px;
+            text: root.value == "" ? (DeckState.naming == "page" ? "Page name" : "Button name (empty: automatic)") : root.value + "▏";
+            color: root.value == "" ? Theme.dim : Theme.text;
+            font-size: 18px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        TouchArea { }
+    }
+    // Catches taps between the keys, which would otherwise close this.
+    TouchArea {
+        y: parent.height - self.height;
+        height: 290px;
+    }
+    T3Keyboard {
+        y: parent.height - self.height;
+        width: parent.width;
+        height: 290px;
+        return-label: "Done";
+        character(c) => { root.value += c; }
+        backspace => { root.value = DeckState.without-last(root.value); }
+        enter => { DeckState.named(root.value); }
+        hide => { DeckState.naming = ""; }
+    }
+}
+
+export component DeckPage inherits Rectangle {
+    callback ask();
+    background: Theme.bg;
+    property <length> gap: 12px;
+    property <length> pad: 24px;
+    property <length> tile-w: (self.width - 2 * pad - 3 * gap) / 4;
+    property <length> tile-h: (self.height - 66px - 98px - gap) / 2;
+
+    // ---- Pages, left ----
+    HorizontalLayout {
+        x: root.pad;
+        y: 14px;
+        height: 40px;
+        spacing: 2px;
+        for p[i] in DeckState.pages: Rectangle {
+            width: pt.preferred-width + 30px;
+            border-radius: 11px;
+            background: DeckState.page == i ? Theme.accent.with-alpha(0.14) : (p-ta.pressed ? Theme.surface-hi : transparent);
+            pt := Text {
+                text: p;
+                color: DeckState.page == i ? Theme.accent : Theme.muted;
+                font-size: 16px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            p-ta := TouchArea {
+                clicked => {
+                    // Editing: a second tap on the open page renames it.
+                    if DeckState.edit && DeckState.page == i && !DeckState.moving {
+                        DeckState.naming = "page";
+                    } else {
+                        DeckState.select-page(i);
+                    }
+                }
+            }
+        }
+        if DeckState.edit && DeckState.can-add-page: IconButton {
+            size: 40px;
+            icon-size: 20px;
+            icon: DeckIcons.plus;
+            tint: Theme.muted;
+            clicked => { DeckState.add-page(); }
+        }
+    }
+
+    // ---- State and controls, right ----
+    HorizontalLayout {
+        x: root.width - self.preferred-width - root.pad;
+        width: self.preferred-width;
+        y: 14px;
+        height: 40px;
+        spacing: 10px;
+        if !DeckState.edit: Rectangle {
+            width: pc.preferred-width + 20px;
+            Led {
+                x: 2px;
+                y: (parent.height - self.height) / 2;
+                on: DeckState.pc-online;
+            }
+            pc := Text {
+                x: 20px;
+                height: parent.height;
+                text: DeckState.pc-name + " " + DeckState.pc-text;
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+        if DeckState.timer-text != "": Chip {
+            text: DeckState.timer-text;
+            icon: DeckIcons.clock;
+            on: true;
+            clicked => { DeckState.stop-timer(); }
+        }
+        if DeckState.edit && DeckState.can-delete-page: Chip {
+            text: "Delete page";
+            on: true;
+            tone: Theme.danger;
+            clicked => { DeckState.delete-page(); }
+        }
+        Chip {
+            text: DeckState.edit ? "Done" : "";
+            icon: DeckState.edit ? "" : DeckIcons.pencil;
+            on: DeckState.edit;
+            clicked => { DeckState.toggle-edit(); }
+        }
+        if !DeckState.edit: Chip {
+            text: "Ask Sloppy";
+            icon: DeckIcons.spark;
+            on: true;
+            clicked => { root.ask(); }
+        }
+    }
+
+    for t[i] in DeckState.tiles: TileView {
+        x: root.pad + mod(i, 4) * (root.tile-w + root.gap);
+        y: 66px + floor(i / 4) * (root.tile-h + root.gap);
+        width: root.tile-w;
+        height: root.tile-h;
+        t: t;
+        clicked => { DeckState.tap(i); }
+    }
+
+    if !DeckState.edit: MusicStrip {
+        x: root.pad;
+        y: root.height - 86px;
+        width: root.width - 2 * root.pad;
+        height: 70px;
+    }
+    if DeckState.edit: Text {
+        x: root.pad;
+        y: root.height - 86px;
+        width: root.width - 2 * root.pad;
+        height: 70px;
+        text: DeckState.moving ? "Tap where the button should go. Other pages work too." : "Tap a button to change it, or a page name to rename it.";
+        color: DeckState.moving ? Theme.accent : Theme.muted;
+        font-size: 15px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    if DeckState.editor-open: Editor {
+        width: root.width;
+        height: root.height;
+    }
+    if DeckState.naming != "": Naming {
+        width: root.width;
+        height: root.height;
+    }
+    if DeckState.message != "": Toast {
+        x: root.pad;
+        y: root.height - 64px;
+        width: root.width - 2 * root.pad;
+        text: DeckState.message;
+        error: DeckState.message-error;
+        dismiss => { DeckState.dismiss(); }
+    }
+    if DeckState.confirm-open: Rectangle {
+        background: #04060acc;
+        TouchArea { clicked => { DeckState.answer(false); } }
+        Panel {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 440px;
+            height: box.preferred-height;
+            border-color: Theme.line-hi;
+            background: Theme.panel;
+            TouchArea { }
+            box := VerticalLayout {
+                padding: 24px;
+                spacing: 12px;
+                Text {
+                    text: DeckState.confirm-title;
+                    color: Theme.text;
+                    font-size: 21px;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                Text {
+                    text: DeckState.confirm-text;
+                    color: Theme.muted;
+                    font-size: 15px;
+                    wrap: word-wrap;
+                }
+                Rectangle { height: 4px; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Button { horizontal-stretch: 1; text: "Cancel"; clicked => { DeckState.answer(false); } }
+                    Button {
+                        horizontal-stretch: 1;
+                        text: DeckState.confirm-yes;
+                        tone: Theme.accent.with-alpha(0.16);
+                        edge: Theme.accent.with-alpha(0.6);
+                        text-color: Theme.accent;
+                        clicked => { DeckState.answer(true); }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -53,6 +53,50 @@ pub struct Handle {
     tx: Option<Sender<Cmd>>,
 }
 
+/// Commands the worker has finished, and the last one's error (for `finished`).
+static FINISHED: std::sync::Mutex<(u64, Option<String>)> = std::sync::Mutex::new((0, None));
+
+/// How many commands have finished, and whether the last one failed. Sloppy Deck
+/// compares the count from before a command to know when that command is done.
+pub(crate) fn finished() -> (u64, Option<String>) {
+    FINISHED.lock().unwrap().clone()
+}
+
+/// What Sloppy Deck and the assistant can ask for.
+pub(crate) enum Music {
+    Play,
+    Pause,
+    Toggle,
+    Next,
+    Previous,
+    Volume(f32),
+    Playlist(String),
+}
+
+/// Send a command the way the page does (UI thread). Ok(false): nothing to do.
+pub(crate) fn command(ui: &AppWindow, what: Music) -> Result<bool, String> {
+    let st = ui.global::<SpotifyState>();
+    if !st.get_logged_in() {
+        return Err("Spotify isn't logged in".into());
+    }
+    match what {
+        Music::Play if st.get_playing() => return Ok(false),
+        Music::Pause if !st.get_playing() => return Ok(false),
+        Music::Play | Music::Pause | Music::Toggle => st.invoke_toggle_play(),
+        Music::Next if !st.get_can_next() => return Err("Spotify can't skip right now".into()),
+        Music::Next => st.invoke_next(),
+        Music::Previous if !st.get_can_prev() => return Err("Spotify can't go back right now".into()),
+        Music::Previous => st.invoke_prev(),
+        Music::Volume(_) if !st.get_volume_supported() => return Err(format!("{} doesn't allow remote volume", st.get_device_name())),
+        Music::Volume(v) => st.invoke_set_volume(v.clamp(0.0, 1.0)),
+        Music::Playlist(uri) => {
+            let name = st.get_playlists().iter().find(|t| t.uri == uri.as_str()).map(|t| t.name).unwrap_or_default();
+            st.invoke_play_uri(uri.into(), name);
+        }
+    }
+    Ok(true)
+}
+
 impl Handle {
     pub fn opened(&self) {
         if let Some(tx) = &self.tx {
@@ -576,6 +620,10 @@ fn worker(client: Client, rx: Receiver<Cmd>, ui: slint::Weak<AppWindow>, active:
                 let t0 = Instant::now();
                 let result = w.run(cmd);
                 eprintln!("spotify cmd {name}: {} in {} ms", match &result { Ok(_) => "ok".to_string(), Err(e) => e.clone() }, t0.elapsed().as_millis());
+                {
+                    let mut f = FINISHED.lock().unwrap();
+                    *f = (f.0 + 1, result.as_ref().err().map(|e| if e == "NO_ACTIVE_DEVICE" { "Spotify isn't open anywhere".into() } else { e.clone() }));
+                }
                 if let Err(e) = result {
                     let _ = w.ui.upgrade_in_event_loop(|_| release_holds());
                     show_status(&w.ui, if e == "NO_ACTIVE_DEVICE" { "No active device: tap the device bar to pick one".into() } else { e });

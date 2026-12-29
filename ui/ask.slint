@@ -1,0 +1,264 @@
+// Ask Sloppy: a conversation with the assistant. What it does is listed under its answer,
+// step by step with the result; buttons it proposes are added with a tap.
+// State and work: src/modules/ask.
+import { Theme, Icons, Icon, IconButton, Button } from "theme.slint";
+import { T3Keyboard } from "t3-keyboard.slint";
+
+export struct AskLine {
+    text: string,
+    icon: string,
+    // 0 waiting, 1 done, 2 failed
+    state: int,
+}
+
+export struct AskMsg {
+    id: int,
+    user: bool,
+    error: bool,
+    text: string,
+    lines: [AskLine],
+    // Label of the button that carries out what the answer proposes; "": nothing to decide.
+    offer: string,
+    note: string,
+}
+
+export global AskState {
+    in property <[AskMsg]> msgs;
+    in property <bool> busy;
+    in property <bool> listening;
+    in property <float> level;
+    in property <string> status;
+    callback send(string);
+    callback microphone();
+    callback clear();
+    callback decide(int, bool);
+}
+
+global AskIcons {
+    out property <string> mic: "M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z";
+    out property <string> stop: "M6 6h12v12H6z";
+    out property <string> up: "M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z";
+    out property <string> spark: "M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z";
+    out property <string> check: "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z";
+}
+
+component Message inherits VerticalLayout {
+    in property <AskMsg> m;
+    in property <length> column;
+    padding-bottom: 14px;
+    if m.user: HorizontalLayout {
+        alignment: end;
+        Rectangle {
+            border-radius: 16px;
+            background: Theme.surface-hi;
+            width: min(said.preferred-width + 34px, root.column * 0.78);
+            VerticalLayout {
+                padding: 11px;
+                padding-left: 17px;
+                padding-right: 17px;
+                Text { text: m.text; color: Theme.text; font-size: 17px; wrap: word-wrap; }
+            }
+            // Its natural width, to size the bubble.
+            said := Text { visible: false; text: m.text; font-size: 17px; }
+        }
+    }
+    if !m.user: VerticalLayout {
+        spacing: 8px;
+        if m.text != "": Text {
+            text: m.text;
+            color: m.error ? Theme.warn : Theme.text;
+            font-size: 17px;
+            wrap: word-wrap;
+        }
+        if m.note != "": Text {
+            text: m.note;
+            color: Theme.accent;
+            font-size: 14px;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        for l in m.lines: HorizontalLayout {
+            spacing: 10px;
+            Icon {
+                y: 3px;
+                width: 17px;
+                height: 17px;
+                d: l.state == 1 ? AskIcons.check : (l.state == 2 ? Icons.close : l.icon);
+                fill: l.state == 1 ? Theme.ok : (l.state == 2 ? Theme.danger : Theme.muted);
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: l.text;
+                color: l.state == 2 ? #ffb3b5 : Theme.muted;
+                font-size: 15px;
+                wrap: word-wrap;
+            }
+        }
+        if m.offer != "": HorizontalLayout {
+            alignment: start;
+            spacing: 10px;
+            Button {
+                text: m.offer;
+                tone: Theme.accent.with-alpha(0.16);
+                edge: Theme.accent.with-alpha(0.6);
+                text-color: Theme.accent;
+                clicked => { AskState.decide(m.id, true); }
+            }
+            Button { text: "No"; tone: transparent; text-color: Theme.muted; clicked => { AskState.decide(m.id, false); } }
+        }
+    }
+}
+
+export component AskPage inherits Rectangle {
+    background: Theme.bg;
+    property <bool> typing;
+    property <string> draft;
+    pure callback without-last(string) -> string;
+    property <length> column: 720px;
+    property <length> left: (self.width - column) / 2;
+    property <length> keys-h: typing ? 262px : 0px;
+    property <length> composer-y: self.height - keys-h - 78px;
+    function submit() {
+        if root.draft != "" && !AskState.busy {
+            AskState.send(root.draft);
+            root.draft = "";
+            root.typing = false;
+        }
+    }
+
+    // ---- Conversation: drag to scroll, follows new messages ----
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.composer-y;
+        clip: true;
+        property <length> max-scroll: max(0px, talk.preferred-height - self.height);
+        // Distance from the newest line, so new messages stay in view.
+        property <length> up: 0px;
+        property <length> start;
+        scroll := TouchArea {
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down { parent.start = parent.up; }
+            }
+            moved => { parent.up = clamp(parent.start + self.mouse-y - self.pressed-y, 0px, parent.max-scroll); }
+        }
+        talk := VerticalLayout {
+            x: root.left;
+            y: parent.max-scroll > 0 ? -parent.max-scroll + min(parent.up, parent.max-scroll) : 0px;
+            width: root.column;
+            height: self.preferred-height;
+            padding-top: 24px;
+            for m in AskState.msgs: Message {
+                m: m;
+                column: root.column;
+            }
+        }
+    }
+
+    if AskState.msgs.length == 0 && !root.typing: Rectangle {
+        x: root.left;
+        y: 96px;
+        width: root.column;
+        height: 300px;
+        VerticalLayout {
+            alignment: start;
+            spacing: 12px;
+            Text {
+                text: "What should I do?";
+                color: Theme.text;
+                font-size: 30px;
+                font-weight: 700;
+            }
+            Text {
+                text: "Tap the microphone and talk, or pick one of these.";
+                color: Theme.muted;
+                font-size: 16px;
+            }
+            Rectangle { height: 8px; }
+            for s in ["What are my coding agents doing?", "Make a 45 minute study button", "Get everything ready for the night"]: HorizontalLayout {
+                alignment: start;
+                Button { text: s; tone: Theme.surface; clicked => { AskState.send(s); } }
+            }
+        }
+    }
+    if AskState.msgs.length > 0: IconButton {
+        x: root.width - 62px;
+        y: 10px;
+        size: 48px;
+        icon-size: 20px;
+        icon: Icons.close;
+        tint: Theme.muted;
+        clicked => { AskState.clear(); }
+    }
+
+    // ---- Composer ----
+    Rectangle {
+        x: root.left;
+        y: root.composer-y;
+        width: root.column - 72px;
+        height: 60px;
+        border-radius: 18px;
+        border-width: 1px;
+        border-color: root.typing ? Theme.accent.with-alpha(0.6) : Theme.line-hi;
+        background: Theme.surface;
+        clip: true;
+        if AskState.listening: Rectangle {
+            x: 0;
+            width: parent.width * AskState.level;
+            background: Theme.accent.with-alpha(0.16);
+        }
+        if AskState.busy: Text {
+            x: 20px;
+            text: AskState.status;
+            color: Theme.accent;
+            font-size: 17px;
+            vertical-alignment: center;
+        }
+        if !AskState.busy: Text {
+            x: 20px;
+            width: parent.width - 80px;
+            text: root.draft == "" && !root.typing ? "Ask or tell Sloppy anything" : root.draft + "▏";
+            color: root.draft == "" && !root.typing ? Theme.dim : Theme.text;
+            font-size: 17px;
+            vertical-alignment: center;
+            // Keep the end of a long line in sight.
+            horizontal-alignment: self.preferred-width > self.width ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+        }
+        TouchArea {
+            enabled: !AskState.busy;
+            clicked => { root.typing = true; }
+        }
+        if root.draft != "" && !AskState.busy: IconButton {
+            x: parent.width - 54px;
+            size: 48px;
+            icon-size: 22px;
+            icon: AskIcons.up;
+            tint: Theme.accent;
+            clicked => { root.submit(); }
+        }
+    }
+    IconButton {
+        x: root.left + root.column - 60px;
+        y: root.composer-y;
+        size: 60px;
+        icon-size: 28px;
+        icon: AskState.listening ? AskIcons.stop : AskIcons.mic;
+        primary: true;
+        opacity: AskState.busy && !AskState.listening ? 0.4 : 1;
+        clicked => {
+            root.typing = false;
+            AskState.microphone();
+        }
+    }
+    if root.typing: T3Keyboard {
+        y: parent.height - self.height;
+        width: parent.width;
+        height: root.keys-h;
+        return-label: "Send";
+        character(c) => { root.draft += c; }
+        backspace => { root.draft = root.without-last(root.draft); }
+        enter => { root.submit(); }
+        hide => { root.typing = false; }
+    }
+}

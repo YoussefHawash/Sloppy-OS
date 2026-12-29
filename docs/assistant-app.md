@@ -1,7 +1,7 @@
 # Assistant app
 
 `assistant` is the single app that owns the tablet: it starts at boot, draws the whole
-screen, and hosts **modules**. Right now: **Spotify**, **Terminal**, **Stats**, **Settings**. The
+screen, and hosts **modules**. Right now: **Deck**, **Ask Sloppy**, **Spotify**, **Smart Home**, **Terminal**, **Stats**, **T3 Code**, **Settings**. The
 command line is one module among others, not the main thing.
 
 It is one Rust program (~2,900 lines incl. UI) with the UI written in
@@ -18,6 +18,44 @@ It is one Rust program (~2,900 lines incl. UI) with the UI written in
 
 ### Status bar (always on top)
 `← Home` (inside a module) · clock · Wi-Fi (red = not connected) · ⚡ when really charging · battery %.
+
+### Deck
+Pages of eight big buttons with a music strip below. A button runs one step or a routine of
+up to eight, and shows live state: light on/off, PC mic live/muted, CPU, running agents, timer.
+- **Pencil** = edit. Tap a button (or an empty slot) to choose its steps, name, icon, or to
+  **Move** or **Remove** it. While editing, `+` adds a page and tapping the open page's name
+  renames it.
+- Steps cover lights, Spotify (controls, volume, playlists), the PC (microphone, sound, lock,
+  stats, apps, your own commands), sleep/wake, tablet pages, timers and pauses.
+- Steps run in order. One that fails is reported and the rest still run. After a **Wake** step,
+  PC steps wait up to 90 s for the PC. Anything that puts a computer to **sleep** asks first.
+- A finished timer lights the screen and plays a short chime.
+
+### Ask Sloppy
+Type, or tap the microphone and talk (it stops when you pause; tap again to stop sooner).
+Each step it carries out is listed with its real result. It can also propose a button or a whole
+Deck page, which you add with a tap. It can only name steps the Deck has; the tablet checks every
+one, and sleep and PC commands wait for **Go ahead**.
+
+Speech is recognised on the PC (Whisper, not sent anywhere). Your words and the current state
+(names of lights, devices, playlists, PC apps, the song, and T3 task titles) go to Claude through
+the PC's signed-in Claude Code, and count toward that plan's usage. The PC has to be awake.
+
+### Sloppy Link (the PC side of both)
+On the PC: `scripts/install-link.sh --voice` (without `--voice`: no speech recognition). The
+tablet starts it over its existing SSH login; nothing listens on the network. On the tablet,
+`~/.config/assistant/link.json`:
+
+```json
+{"name": "PC", "ssh": "t3-pc", "peer": "<the PC's Tailscale name>"}
+```
+
+Settings on the PC, in `~/.config/sloppy-link/`:
+- `commands.json`: commands the Deck may run, e.g. `{"Run tests": "cd ~/project && cargo test"}`.
+- `config.json` (optional): `{"model": "sonnet", "voice_model": "small"}`.
+
+Media and sound use WirePlumber; lock uses GNOME. Screenshots and keyboard shortcuts are not
+included: GNOME on Wayland doesn't let a background program do either.
 
 ### Spotify (remote control, full screen)
 The tablet **controls** Spotify; the music plays on your phone, PC or speaker.
@@ -262,6 +300,9 @@ Test without touching the tablet: `ssh tablet assistant key home|volup|voldown|p
 | `src/modules/spotify/` | `api.rs` Web API client · `auth.rs` PKCE login · `mod.rs` worker + UI glue |
 | `src/modules/terminal/mod.rs` | pty + bash, `vt100` parser, glyph rendering, keys |
 | `src/modules/smarthome/` | `tuya.rs` Tuya LAN protocol 3.5 · `iot.rs` discovery + one connection per switch · `power.rs` sleep and Wake-on-LAN · `mod.rs` tailnet devices, actions, UI glue |
+| `src/modules/deck/` | `step.rs` the steps and their keys · `run.rs` carries them out · `world.rs` live state · `link.rs` SSH connection to the PC · `mod.rs` pages, editor, timer |
+| `src/modules/ask/` | `mod.rs` conversation, checks, proposals · `voice.rs` recording |
+| `pc/sloppy_link.py` | The PC side: stats, sound, apps, Claude, Whisper |
 | `src/modules/t3/mod.rs` | T3 Code remote: environment picker, polling, Markdown → text |
 | `src/preview.rs` | Headless PC preview: renders the app to PNGs with scripted taps |
 | `src/modules/stats/` | `sample.rs` /proc + /sys readers · `mod.rs` history, chart paths, UI glue |
@@ -320,6 +361,8 @@ Test without touching the tablet: `ssh tablet assistant key home|volup|voldown|p
 | `~/.config/assistant/settings.json` | Brightness, timeout |
 | `~/.config/assistant/spotify.json` | Spotify login |
 | `~/.config/assistant/spotify-last-device` | Device to wake |
+| `~/.config/assistant/deck.json` | Deck pages and buttons |
+| `~/.config/assistant/link.json` | Which PC the Deck and Ask Sloppy use |
 | `~/.config/assistant/smarthome.json` | Switch ids and local keys (from `scripts/tuya-keys.py`) |
 
 Logs: `journalctl -u assistant -f` (Spotify commands with timings, state changes,

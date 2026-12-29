@@ -6,6 +6,8 @@
 //!   2. ui/app.slint: import it, re-export the global, add `if AppState.current == "<id>": <Name>Page {}`
 //!   3. here: add a `ModuleInfo` entry to `MODULES` and call its `init`.
 
+pub mod ask;
+pub mod deck;
 pub mod smarthome;
 pub mod spotify;
 pub mod stats;
@@ -34,6 +36,24 @@ struct Entry {
 
 // Icon paths from ui/theme.slint (Material Design, 24x24).
 const MODULES: &[Entry] = &[
+    Entry {
+        id: "deck",
+        name: "Deck",
+        icon: "M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z",
+        color: 0x22d3ee,
+        icon_color: 0xffffff,
+        icon_size: 42.0,
+        logo: None,
+    },
+    Entry {
+        id: "ask",
+        name: "Ask Sloppy",
+        icon: "M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z",
+        color: 0x8b8cf8,
+        icon_color: 0xffffff,
+        icon_size: 42.0,
+        logo: None,
+    },
     Entry {
         id: "spotify",
         name: "Spotify",
@@ -115,6 +135,9 @@ pub fn init(ui: &AppWindow, screen: &Rc<ScreenPower>, settings: Settings) {
     let stats = stats::init(ui, screen);
     let smarthome = smarthome::init(ui, screen);
     let t3 = t3::init(ui, screen);
+    // After Smart Home: its first layout uses the lights.
+    let deck = deck::init(ui, screen);
+    ask::init(ui, screen);
     system::init(ui, screen, settings);
     wifi::init(ui);
 
@@ -128,6 +151,7 @@ pub fn init(ui: &AppWindow, screen: &Rc<ScreenPower>, settings: Settings) {
             "stats" => stats.opened(),
             "smarthome" => smarthome.opened(),
             "t3" => t3.opened(),
+            "deck" => deck.opened(),
             "wifi" => ui.global::<crate::WifiState>().invoke_scan(),
             _ => {}
         }

@@ -8,6 +8,8 @@ boot and hosts these modules:
 
 | Module | What it does |
 |---|---|
+| **Deck** | Sloppy Deck: pages of customizable buttons for lights, music, the PC, timers and multi-step routines, with live state. |
+| **Ask Sloppy** | An assistant you type or talk to. It controls the same things as the Deck and can build Deck buttons for you. |
 | **Spotify** | Spotify Connect controls, playlists, lyrics, and [SSH app launch](docs/assistant-app.md#open-spotify-on-another-device) from the device picker. |
 | **Smart Home** | Wi-Fi switches (Tuya, direct on the LAN) and every tailnet device with its controls: open Spotify there, sleep, wake, SSH. |
 | **Terminal** | A real login shell (`bash -l` on a pty) with its own on-screen keyboard. Replaces the console. |

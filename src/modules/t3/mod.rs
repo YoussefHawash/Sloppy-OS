@@ -1571,6 +1571,36 @@ fn tick() {
     }
 }
 
+// ---------------------------------------------------------------- for Sloppy Deck
+
+/// A thread that is working or waiting for an answer.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Agent {
+    pub project: String,
+    pub title: String,
+    pub waiting: bool,
+}
+
+/// Working and waiting threads of the current environment; None: not connected.
+pub(crate) fn agents() -> Option<Vec<Agent>> {
+    model(|m| {
+        if m.cfg.envs.is_empty() || m.error.is_some() || m.last_projects.is_none() || (m.busy_projects && m.projects.is_empty()) {
+            return None;
+        }
+        let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+        Some(m.projects.iter().flat_map(|p| {
+            p["active"].as_array().into_iter().flatten().map(|t| Agent { project: text(&p["title"]), title: text(&t["title"]), waiting: t["status"] == "waiting" })
+        }).collect())
+    })
+}
+
+/// Read the project list again if it is older than `age` (the page only polls while open).
+pub(crate) fn refresh_agents(age: Duration) {
+    if model(|m| m.last_projects.is_none_or(|t| t.elapsed() >= age)) {
+        fetch_projects();
+    }
+}
+
 // ---------------------------------------------------------------- wiring
 
 pub struct Handle {

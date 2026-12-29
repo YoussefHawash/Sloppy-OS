@@ -300,6 +300,8 @@ impl Env {
                 "id": project["id"], "title": project["title"], "root": project["workspaceRoot"],
                 "threads": matching.len(), "updatedAt": updated,
                 "running": matching.iter().filter(|t| status(t) == "running").count(),
+                "active": matching.iter().filter(|t| matches!(status(t), "running" | "waiting"))
+                    .map(|t| json!({ "title": t["title"], "status": status(t) })).collect::<Vec<_>>(),
             }));
         }
         projects.sort_by(|a, b| b["updatedAt"].as_str().cmp(&a["updatedAt"].as_str()));

@@ -449,6 +449,72 @@ fn toggle(device: String, dp: String, on: bool) {
     });
 }
 
+// ---------------------------------------------------------------- for Sloppy Deck
+
+/// A light as other modules see it.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Light {
+    pub device: String,
+    pub dp: String,
+    pub name: String,
+    pub online: bool,
+    pub on: bool,
+    /// Told to change, not confirmed by the switch yet.
+    pub pending: bool,
+}
+
+/// A tailnet device and the actions that exist for it right now.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Device {
+    pub name: String,
+    pub online: bool,
+    /// Sleep and wake are set up for it.
+    pub power: bool,
+    pub spotify: bool,
+}
+
+pub(crate) fn lights() -> Vec<Light> {
+    MODEL.with(|m| {
+        m.borrow()
+            .switches
+            .iter()
+            .map(|s| Light { device: s.device.clone(), dp: s.dp.clone(), name: s.name.clone(), online: s.online, on: s.on(), pending: s.wanted.is_some() })
+            .collect()
+    })
+}
+
+pub(crate) fn devices() -> Vec<Device> {
+    MODEL.with(|m| {
+        m.borrow().peers.iter().map(|p| Device { name: p.name.clone(), online: p.online, power: p.power_ssh.is_some(), spotify: p.spotify.is_some() }).collect()
+    })
+}
+
+/// Switch a light (UI thread). `lights()` tells when the switch has confirmed it.
+pub(crate) fn set_light(device: &str, dp: &str, on: bool) {
+    toggle(device.into(), dp.into(), on);
+}
+
+/// Read the tailnet again; the page itself only does so while it is open.
+pub(crate) fn refresh_devices() {
+    refresh();
+}
+
+pub(crate) enum DeviceAction {
+    Sleep,
+    Wake,
+    Spotify,
+}
+
+/// The work for one device action, to run off the UI thread.
+pub(crate) fn device_job(name: &str, action: DeviceAction) -> Result<impl FnOnce() -> Result<(), String> + Send + use<>, String> {
+    let p = MODEL.with(|m| m.borrow().peers.iter().find(|p| p.name == name).cloned()).ok_or(format!("{name} isn't on your tailnet"))?;
+    Ok(move || match action {
+        DeviceAction::Sleep => power::sleep_peer(&p.name).map(drop),
+        DeviceAction::Wake => power::wake_peer(&p.name).map(drop),
+        DeviceAction::Spotify => launch::open(&p.spotify.ok_or(format!("Spotify isn't set up for {}", p.name))?),
+    })
+}
+
 // ---------------------------------------------------------------- view
 
 fn show(ui: &AppWindow) {

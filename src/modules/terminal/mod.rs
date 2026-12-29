@@ -65,8 +65,7 @@ thread_local! {
     static PENDING: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
-/// Type `line` + Enter into the shell (other modules use it, e.g. Smart Home's SSH
-/// button). If no shell runs yet, it is typed once the Terminal page starts one.
+/// Type `line` + Enter into the shell (the Deck's SSH step uses it). If no shell runs yet, it is typed once the Terminal page starts one.
 pub fn run_command(line: &str) {
     let line = format!("{line}\r");
     TERM.with(|t| match t.borrow_mut().as_mut() {

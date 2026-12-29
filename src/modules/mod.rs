@@ -65,16 +65,6 @@ const MODULES: &[Entry] = &[
         logo: None,
     },
     Entry {
-        id: "smarthome",
-        name: "Smart Home",
-        // Material "home".
-        icon: "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z",
-        color: 0x1f9e89,
-        icon_color: 0xffffff,
-        icon_size: 42.0,
-        logo: None,
-    },
-    Entry {
         id: "terminal",
         name: "Terminal",
         icon: "M20 4H4c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.59-2.59L7.5 9l4 4-4 4z",
@@ -133,9 +123,9 @@ pub fn init(ui: &AppWindow, screen: &Rc<ScreenPower>, settings: Settings) {
     let spotify = spotify::init(ui, screen);
     let terminal = terminal::init(ui, screen);
     let stats = stats::init(ui, screen);
-    let smarthome = smarthome::init(ui, screen);
     let t3 = t3::init(ui, screen);
-    // After Smart Home: its first layout uses the lights.
+    // Before the Deck: its first layout uses the lights.
+    smarthome::init(screen);
     let deck = deck::init(ui, screen);
     ask::init(ui, screen);
     system::init(ui, screen, settings);
@@ -149,7 +139,6 @@ pub fn init(ui: &AppWindow, screen: &Rc<ScreenPower>, settings: Settings) {
             "spotify" => spotify.opened(),
             "terminal" => terminal.opened(),
             "stats" => stats.opened(),
-            "smarthome" => smarthome.opened(),
             "t3" => t3.opened(),
             "deck" => deck.opened(),
             "wifi" => ui.global::<crate::WifiState>().invoke_scan(),

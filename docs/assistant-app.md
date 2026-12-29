@@ -1,7 +1,7 @@
 # Assistant app
 
 `assistant` is the single app that owns the tablet: it starts at boot, draws the whole
-screen, and hosts **modules**. Right now: **Deck**, **Ask Sloppy**, **Spotify**, **Smart Home**, **Terminal**, **Stats**, **T3 Code**, **Settings**. The
+screen, and hosts **modules**. Right now: **Deck**, **Ask Sloppy**, **Spotify**, **Terminal**, **Stats**, **T3 Code**, **Settings**. The
 command line is one module among others, not the main thing.
 
 It is one Rust program (~2,900 lines incl. UI) with the UI written in
@@ -26,10 +26,28 @@ up to eight, and shows live state: light on/off, PC mic live/muted, CPU, running
   **Move** or **Remove** it. While editing, `+` adds a page and tapping the open page's name
   renames it.
 - Steps cover lights, Spotify (controls, volume, playlists), the PC (microphone, sound, lock,
-  stats, apps, your own commands), sleep/wake, tablet pages, timers and pauses.
+  stats, apps, your own commands), tailnet devices (sleep, wake, open Spotify, SSH in the
+  Terminal), tablet pages, timers and pauses.
 - Steps run in order. One that fails is reported and the rest still run. After a **Wake** step,
   PC steps wait up to 90 s for the PC. Anything that puts a computer to **sleep** asks first.
 - A finished timer lights the screen and plays a short chime.
+
+#### Lights and devices
+- Lights are Tuya / Smart Life switches, controlled **directly on the LAN** (no cloud, works
+  without internet; the Venus switch speaks Tuya protocol 3.5). A button follows the real
+  state, including presses on the wall switch itself. A 2- or 3-gang switch counts as one
+  light per button. An unrenamed switch shows as "Light" (rename it in Smart Life and re-run
+  the key script). Switches stay connected while the screen is on.
+- Adding switches (once per switch, on the PC): the switch must be in the **Smart
+  Life** (or Tuya Smart) app. Run `scripts/tuya-keys.py <user-code>` (user code: Smart
+  Life → Me → ⚙ → Account and Security → User Code), scan the QR it shows with Smart
+  Life, then `scripts/deploy.sh` copies the result (`smarthome-config.json`) to the tablet.
+  Re-run it if a switch is reset and paired again (its key changes).
+- Devices are the machines on the tailnet. Each offers what is set up for it: **Sleep** /
+  **Wake** (`tailscale-power.json`, see [below](#computer-sleep-and-wake)), **Spotify on …**
+  (the launcher from `spotify-launch.json` whose `peer` is the device, whose `ssh` matches its
+  power config, or whose `name` is the device name) and **SSH to …** (its SSH alias from the
+  power config, or its tailnet name if it runs Tailscale SSH).
 
 ### Ask Sloppy
 Type, or tap the microphone and talk (it stops when you pause; tap again to stop sooner).
@@ -132,33 +150,6 @@ samples (screen on) and 2 h of 30 s samples (kept **also while the screen is off
 - **Processes**: top 14 by CPU or memory (read only while open).
 - **Device**: model, OS, kernel, CPU, RAM, storage, display, boot time; this app's stats.
 
-### Smart Home
-Every device in one place: Wi-Fi switches and all machines on the tailnet.
-Round dark-glass "bubble" cards over the wallpaper, five per row, all on one screen; the
-pill next to the title counts devices online and lights on.
-- **Lights**: one card per switch (one per button on a 2- or 3-gang switch); the bulb
-  glows amber when on, and the status line under the name shows ON / OFF / CONNECTING…
-  (red light = not reachable). Tap to toggle. The card follows the real state, including presses on
-  the wall switch itself. An unrenamed switch shows as "Light" (rename it in Smart Life
-  and re-run the key script).
-  They are Tuya / Smart Life devices, controlled **directly on the LAN** (no cloud,
-  works without internet). The Venus switch is one of these (Tuya protocol 3.5).
-- **Devices**: every tailnet device (online first, coloured by kind, green dot = online,
-  "seen … ago" when offline), with round buttons for the controls the app has for it:
-  - **Spotify**: opens Spotify there over SSH (the launcher from `spotify-launch.json`
-    whose `peer` is the device, or whose `ssh` matches its power config, or whose `name`
-    is the device name);
-  - **Sleep** / **Wake** use the device entry in `tailscale-power.json`.
-  - **SSH** opens Terminal with `ssh <host>` and uses the device's configured SSH alias if present.
-- Adding switches (once per switch, on the PC): the switch must be in the **Smart
-  Life** (or Tuya Smart) app. Run `scripts/tuya-keys.py <user-code>` (user code: Smart
-  Life → Me → ⚙ → Account and Security → User Code), scan the QR it shows with Smart
-  Life, then `scripts/deploy.sh` copies the result (`smarthome-config.json`) to the tablet.
-  Re-run it if a switch is reset and paired again (its key changes).
-- The tailnet list is polled every 5 s while the page is open and the screen is on.
-  Switches keep one connection each while the screen is on (heartbeat every 10 s) and
-  disconnect when it turns off.
-
 ### Tailscale background service
 
 Run `scripts/install-tailscale.sh` from the PC to install the checksum-verified arm64
@@ -169,7 +160,7 @@ sets the tablet user as the Tailscale operator so they can manage it from the CL
 The tablet kernel has **no TUN**, so the service uses `--tun=userspace-networking`.
 Outgoing tailnet SSH uses `ProxyCommand /usr/bin/tailscale nc %h %p` from the tablet's
 `~/.ssh/config`. The service also provides a SOCKS5/HTTP proxy on `localhost:1055`
-for clients such as T3 Code. Smart Home reads the tailnet device list via
+for clients such as T3 Code. The Deck reads the tailnet device list via
 `tailscale status --json`.
 
 ### T3 Code
@@ -299,7 +290,7 @@ Test without touching the tablet: `ssh tablet assistant key home|volup|voldown|p
 | `src/modules/system.rs` | Status bar, Settings page, power off/reboot |
 | `src/modules/spotify/` | `api.rs` Web API client · `auth.rs` PKCE login · `mod.rs` worker + UI glue |
 | `src/modules/terminal/mod.rs` | pty + bash, `vt100` parser, glyph rendering, keys |
-| `src/modules/smarthome/` | `tuya.rs` Tuya LAN protocol 3.5 · `iot.rs` discovery + one connection per switch · `power.rs` sleep and Wake-on-LAN · `mod.rs` tailnet devices, actions, UI glue |
+| `src/modules/smarthome/` | `tuya.rs` Tuya LAN protocol 3.5 · `iot.rs` discovery + one connection per switch · `power.rs` sleep and Wake-on-LAN · `mod.rs` lights and tailnet devices for the Deck · `bridge.rs` the same for Sloppy Web. No page of its own |
 | `src/modules/deck/` | `step.rs` the steps and their keys · `run.rs` carries them out · `world.rs` live state · `link.rs` SSH connection to the PC · `mod.rs` pages, editor, timer |
 | `src/modules/ask/` | `mod.rs` conversation, checks, proposals · `voice.rs` recording |
 | `pc/sloppy_link.py` | The PC side: stats, sound, apps, Claude, Whisper |
@@ -310,7 +301,6 @@ Test without touching the tablet: `ssh tablet assistant key home|volup|voldown|p
 | `ui/app.slint` | Window, status bar, Home, Settings, power menu |
 | `ui/spotify.slint` | Full-screen Spotify page, library grid, playlist view, device picker, home card |
 | `ui/terminal.slint` | Terminal page + on-screen keyboard |
-| `ui/smarthome.slint` | Smart Home page: light cards, device cards |
 | `ui/stats.slint` | Stats page: section sidebar, chart card, stat grids, process list |
 | `ui/theme.slint` | Colours, icons and the shared widgets (see "The look" in section 5) |
 | `assets/fonts/` | Noto Sans (+ Arabic) for the UI, DejaVu Sans Mono for labels, read-outs and the terminal (the tablet has no fonts installed) |
@@ -433,7 +423,7 @@ widgets in `ui/theme.slint` instead of hard-coded colours:
   `Caption` (small mono caps), `Led` (status light), `Toggle`, `Tag`, `Toast`,
   `Button`, `IconButton`, `Bar`.
 - No `drop-shadow`: on the tablet it is redrawn on every frame. For a glow, stack
-  translucent shapes (see the lit light in `ui/smarthome.slint`).
+  translucent shapes.
 - Spotify keeps Spotify green (`Theme.spotify`) for its own "active" states.
 
 ---
@@ -470,11 +460,11 @@ the same `gtaxllte-*` services. They are disabled because the app replaces them.
 - Terminal: one finger only, no copy/paste, no physical keyboard support yet.
 - Arabic song titles use Noto Sans Arabic; mixed-direction text may not be perfect.
 
-### Computer sleep and wake in Smart Home
+### Computer sleep and wake
 
-Tap **Sleep** or **Wake** on the Linux desktop's card in Smart Home. Sleep requests
+The **Sleep** and **Wake** steps of the Deck and Ask Sloppy. Sleep requests
 Linux suspend using the tablet's existing SSH key. Wake sends a standard magic
-packet; the online indicator updates from Tailscale when the computer reconnects.
+packet; the button's online state updates from Tailscale when the computer reconnects.
 A sent packet is not proof that the computer woke up. Offline can also mean
 unreachable, rather than asleep.
 
@@ -482,7 +472,7 @@ Copy `deploy/tailscale-power.example.json` to
 `~/.config/assistant/tailscale-power.json` on the tablet and set the Tailscale
 peer name, SSH destination, Ethernet MAC, and LAN broadcast IPv4 address for
 each computer. SSH must already work noninteractively with a trusted host key.
-The configuration is read again when the page refreshes.
+The configuration is read again while the Deck is open.
 
 The `t3-pc` alias (T3 bridge, Spotify launch, sleep) uses **port 2222**. The PC runs
 Tailscale SSH, which takes port 22 on its tailnet address. The tailnet's `check` rule

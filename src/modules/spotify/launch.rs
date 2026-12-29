@@ -13,7 +13,7 @@ pub(crate) struct Target {
     pub name: String,
     pub ssh: String,
     command: String,
-    /// Optional Tailscale device name this launcher belongs to (for the Smart Home page).
+    /// Optional Tailscale device name this launcher belongs to (for "Spotify on …" in the Deck).
     #[serde(default)]
     pub peer: Option<String>,
 }

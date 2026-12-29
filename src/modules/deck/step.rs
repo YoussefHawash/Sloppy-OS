@@ -60,6 +60,8 @@ pub enum Step {
     Sleep(String),
     Wake(String),
     SpotifyOn(String),
+    /// A shell on that device, in the Terminal.
+    Ssh(String),
     Open(String),
     ScreenOff,
     Timer(u16),
@@ -72,7 +74,6 @@ pub const PAGES: &[(&str, &str, &str)] = &[
     ("t3", "T3 Code", "code"),
     ("terminal", "Terminal", "terminal"),
     ("spotify", "Spotify", "music"),
-    ("smarthome", "Smart Home", "home"),
     ("stats", "Stats", "chart"),
     ("ask", "Ask Sloppy", "spark"),
     ("home", "Home screen", "grid"),
@@ -115,6 +116,7 @@ impl Step {
             "sleep" => Step::Sleep(text()?),
             "wake" => Step::Wake(text()?),
             "spotify-on" => Step::SpotifyOn(text()?),
+            "ssh" => Step::Ssh(text()?),
             "open" => Step::Open(PAGES.iter().find(|p| p.0 == rest)?.0.into()),
             "screen" if rest == "off" => Step::ScreenOff,
             "timer" if rest == "stop" => Step::TimerStop,
@@ -146,6 +148,7 @@ impl Step {
             Step::Sleep(d) => format!("sleep:{d}"),
             Step::Wake(d) => format!("wake:{d}"),
             Step::SpotifyOn(d) => format!("spotify-on:{d}"),
+            Step::Ssh(d) => format!("ssh:{d}"),
             Step::Open(p) => format!("open:{p}"),
             Step::ScreenOff => "screen:off".into(),
             Step::Timer(m) => format!("timer:{m}"),
@@ -187,6 +190,7 @@ impl Step {
             Step::Sleep(d) => format!("Sleep {d}"),
             Step::Wake(d) => format!("Wake {d}"),
             Step::SpotifyOn(d) => format!("Spotify on {d}"),
+            Step::Ssh(d) => format!("SSH to {d}"),
             Step::Open(p) => PAGES.iter().find(|x| x.0 == p).map_or(p.clone(), |x| x.1.into()),
             Step::ScreenOff => "Screen off".into(),
             Step::Timer(m) => format!("{m} min timer"),
@@ -209,7 +213,7 @@ impl Step {
             Step::Lock => "lock",
             Step::App(_) => "app",
             Step::Url(_) => "globe",
-            Step::Command(_) => "terminal",
+            Step::Command(_) | Step::Ssh(_) => "terminal",
             Step::Sleep(_) => "moon",
             Step::Wake(_) => "power",
             Step::Open(p) => PAGES.iter().find(|x| x.0 == p).map_or("grid", |x| x.2),
@@ -237,6 +241,7 @@ impl Step {
             Step::Command(c) => w.commands.contains(c),
             Step::Sleep(d) | Step::Wake(d) => w.devices.iter().any(|x| x.name == *d && x.power),
             Step::SpotifyOn(d) => w.devices.iter().any(|x| x.name == *d && x.spotify),
+            Step::Ssh(d) => w.devices.iter().any(|x| x.name == *d && x.ssh),
             _ => true,
         }
     }
@@ -268,7 +273,7 @@ pub fn catalogue(group: &str, w: &World) -> Vec<Step> {
             .iter()
             .flat_map(|d| {
                 let power = d.power.then(|| [Step::Sleep(d.name.clone()), Step::Wake(d.name.clone())]);
-                power.into_iter().flatten().chain(d.spotify.then(|| Step::SpotifyOn(d.name.clone())))
+                power.into_iter().flatten().chain(d.spotify.then(|| Step::SpotifyOn(d.name.clone()))).chain(d.ssh.then(|| Step::Ssh(d.name.clone())))
             })
             .collect(),
         "Tablet" => PAGES.iter().map(|p| Step::Open(p.0.into())).chain([Step::ScreenOff]).collect(),
@@ -285,7 +290,7 @@ mod tests {
     fn keys_survive_a_round_trip() {
         for key in [
             "light:bf12:1:toggle", "music:play", "music:volume:40", "playlist:spotify:playlist:abc", "pc:mic:off", "pc:mute:on", "pc:volume:30",
-            "pc:volume:+10", "pc:volume:-10", "pc:lock", "app:org.gnome.Calculator", "url:https://example.org/a:b", "command:Run tests: all", "sleep:desk",
+            "pc:volume:+10", "pc:volume:-10", "pc:lock", "app:org.gnome.Calculator", "url:https://example.org/a:b", "command:Run tests: all", "sleep:desk", "ssh:desk",
             "open:t3", "screen:off", "timer:25", "timer:stop", "wait:5",
         ] {
             assert_eq!(Step::parse(key).unwrap_or_else(|| panic!("{key}")).key(), key);
@@ -296,7 +301,7 @@ mod tests {
     fn nonsense_is_refused() {
         for key in [
             "", "light", "light:x:on", "light:x:1:maybe", "music:volume:101", "music:volume:", "music:play:x", "pc:volume:+200", "pc:shell:ls", "url:file:///etc/passwd",
-            "url:javascript:x", "url:https://a b", "open:nowhere", "timer:0", "timer:9999", "timer:", "wait:500", "run:rm", "app:", "command:",
+            "url:javascript:x", "url:https://a b", "open:nowhere", "open:smarthome", "ssh:", "timer:0", "timer:9999", "timer:", "wait:500", "run:rm", "app:", "command:",
         ] {
             assert_eq!(Step::parse(key), None, "{key}");
         }
@@ -306,7 +311,7 @@ mod tests {
     fn only_things_that_exist_are_known() {
         let w = World { commands: vec!["Run tests".into()], ..Default::default() };
         assert!(Step::parse("command:Run tests").unwrap().known(&w));
-        for key in ["command:Other", "app:firefox", "light:x:1:on", "sleep:desk", "playlist:x"] {
+        for key in ["command:Other", "app:firefox", "light:x:1:on", "sleep:desk", "ssh:desk", "playlist:x"] {
             assert!(!Step::parse(key).unwrap().known(&w), "{key}");
         }
     }

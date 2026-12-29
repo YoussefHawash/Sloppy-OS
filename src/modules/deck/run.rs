@@ -3,7 +3,7 @@
 use super::step::Step;
 use super::{link, on_ui};
 use crate::AppState;
-use crate::modules::{smarthome, spotify};
+use crate::modules::{smarthome, spotify, terminal};
 use serde_json::{Value, json};
 use slint::ComponentHandle;
 use std::time::{Duration, Instant};
@@ -119,6 +119,15 @@ fn exec(step: &Step, woke: bool) -> Outcome {
         Step::Sleep(d) => device(d, smarthome::DeviceAction::Sleep),
         Step::Wake(d) => device(d, smarthome::DeviceAction::Wake),
         Step::SpotifyOn(d) => device(d, smarthome::DeviceAction::Spotify),
+        Step::Ssh(d) => {
+            let d = d.clone();
+            on_ui(move |ui| {
+                terminal::run_command(&format!("ssh {}", smarthome::ssh_host(&d)?));
+                ui.global::<AppState>().invoke_open("terminal".into());
+                Ok(None)
+            })
+            .ok_or("The app is closing")?
+        }
         Step::Open(page) => {
             let page = page.clone();
             on_ui(move |ui| ui.global::<AppState>().invoke_open(page.into()));

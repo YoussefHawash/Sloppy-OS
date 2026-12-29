@@ -137,7 +137,7 @@ fn starter(light: Option<&smarthome::Light>, pc: Option<&str>) -> Vec<Page> {
             light_button.clone(),
             b("Music", "music", &keys(&["music:toggle"])),
             b("PC sound", "volume", &keys(&["pc:mute:toggle"])),
-            b("Smart Home", "home", &keys(&["open:smarthome"])),
+            b("Next song", "next", &keys(&["music:next"])),
             b("Wake PC", "power", &pc.map(|p| format!("wake:{p}")).into_iter().collect::<Vec<_>>()),
             b("Sleep PC", "moon", &sleep.into_iter().collect::<Vec<_>>()),
             b("Screen off", "screen", &keys(&["screen:off"])),
@@ -449,7 +449,7 @@ fn look(steps: &[Step], w: &World) -> Look {
         }
         Step::Lock => plain(if w.pc["locked"] == true { "Locked" } else { "Unlocked" }.into()),
         Step::App(_) | Step::Url(_) | Step::Command(_) => plain(w.pc_name.clone()),
-        Step::Sleep(d) | Step::Wake(d) | Step::SpotifyOn(d) => match w.device(d) {
+        Step::Sleep(d) | Step::Wake(d) | Step::SpotifyOn(d) | Step::Ssh(d) => match w.device(d) {
             Some(d) if d.online => plain("Online".into()),
             Some(_) => plain("Offline".into()),
             None => Look { ready: false, ..plain("Not found".into()) },
@@ -713,7 +713,7 @@ fn show_group(group: usize) {
                 _ if !rows.is_empty() => "",
                 Some(&"Apps") if !w.pc_online => "The PC's apps show up once it is connected.",
                 Some(&"Apps") => "No apps found on the PC.",
-                Some(&"Lights") => "No lights yet. See Smart Home.",
+                Some(&"Lights") => "No lights yet. Add them from the PC with scripts/tuya-keys.py.",
                 _ => "Nothing is set up here yet.",
             }
             .into(),

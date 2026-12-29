@@ -11,6 +11,7 @@ boot and hosts these modules:
 | **Deck** | Sloppy Deck: pages of customizable buttons for lights (Tuya, direct on the LAN), music, the PC, tailnet devices (sleep, wake, SSH), timers and multi-step routines, with live state. |
 | **Ask Sloppy** | An assistant you type or talk to. It controls the same things as the Deck and can build Deck buttons for you. |
 | **Spotify** | Spotify Connect controls, playlists, lyrics, and [SSH app launch](docs/assistant-app.md#open-spotify-on-another-device) from the device picker. |
+| **News** | A small news station: US politics, tech, space and the world from about 35 outlets, sorted by how many of them report a story. Stories open as text; live channels play on the PC; **On air** rotates the headlines by itself. |
 | **Space** | Live satellites on a globe with their next passes, the night sky from where you are, and upcoming rocket launches. |
 | **Terminal** | A real login shell (`bash -l` on a pty) with its own on-screen keyboard. Replaces the console. |
 | **Settings** | Brightness, screen-off timeout, Wi-Fi/battery status, restart, power off. |

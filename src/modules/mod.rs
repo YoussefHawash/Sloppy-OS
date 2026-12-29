@@ -8,6 +8,8 @@
 
 pub mod ask;
 pub mod deck;
+mod fetch;
+mod news;
 pub mod smarthome;
 mod space;
 pub mod spotify;
@@ -63,6 +65,16 @@ const MODULES: &[Entry] = &[
         color: 0x000000,
         icon_color: 0x1db954,
         icon_size: 56.0,
+        logo: None,
+    },
+    Entry {
+        id: "news",
+        name: "News",
+        // A folded newspaper.
+        icon: "M3 4h15v2h3v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM5 6v12h11.300A2 2 0 0 1 16 17V6zM18 8v9.500a.5.5 0 0 0 1 0V8zM6.500 7.500h8v4h-8zM6.500 13h8v1.500h-8zM6.500 15.500h8V17h-8z",
+        color: 0xe5484d,
+        icon_color: 0xffffff,
+        icon_size: 44.0,
         logo: None,
     },
     Entry {
@@ -136,6 +148,7 @@ pub fn init(ui: &AppWindow, screen: &Rc<ScreenPower>, settings: Settings) {
     let stats = stats::init(ui, screen);
     let t3 = t3::init(ui, screen);
     let space = space::init(ui, screen);
+    let news = news::init(ui, screen);
     // Before the Deck: its first layout uses the lights.
     smarthome::init(screen);
     let deck = deck::init(ui, screen);
@@ -153,6 +166,7 @@ pub fn init(ui: &AppWindow, screen: &Rc<ScreenPower>, settings: Settings) {
             "stats" => stats.opened(),
             "t3" => t3.opened(),
             "space" => space.opened(),
+            "news" => news.opened(),
             "deck" => deck.opened(),
             "wifi" => ui.global::<crate::WifiState>().invoke_scan(),
             _ => {}

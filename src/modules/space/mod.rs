@@ -13,6 +13,7 @@ mod paint;
 mod scene;
 mod sky;
 
+use crate::modules::fetch;
 use crate::platform::power::ScreenPower;
 use crate::{AppState, AppWindow, SpaceFact, SpaceLabel, SpaceLaunch, SpacePass, SpaceSight, SpaceState};
 use data::{BRIGHT, GROUPS, Launch, STATIONS};
@@ -481,7 +482,7 @@ fn load_launches(asked: bool) {
         let next = next_launch(&list);
         if let Some(l) = next.map(|i| &list[i]) {
             for (url, most) in [(&l.thumb, 3_000_000), (&l.photo, 4_000_000)] {
-                if let Some(p) = url.as_deref().and_then(|u| data::picture(u, 720, 480, most)) {
+                if let Some(p) = url.as_deref().and_then(|u| fetch::picture("space", u, 720, 480, most)) {
                     let title = l.title.clone();
                     post(move || {
                         with_state(|st| {
@@ -494,7 +495,7 @@ fn load_launches(asked: bool) {
             }
         }
         for l in list.iter().filter(|l| l.time.is_none_or(|t| t > sky::now())) {
-            let Some(p) = l.thumb.as_deref().and_then(|u| data::picture(u, 144, 104, 3_000_000)) else { continue };
+            let Some(p) = l.thumb.as_deref().and_then(|u| fetch::picture("space", u, 144, 104, 3_000_000)) else { continue };
             let (title, time) = (l.title.clone(), when(l));
             post(move || {
                 with_state(|st| {
@@ -508,7 +509,7 @@ fn load_launches(asked: bool) {
                 })
             });
         }
-        data::tidy();
+        fetch::tidy("space", 30);
     });
 }
 

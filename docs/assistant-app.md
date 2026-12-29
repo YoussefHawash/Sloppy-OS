@@ -1,7 +1,7 @@
 # Assistant app
 
 `assistant` is the single app that owns the tablet: it starts at boot, draws the whole
-screen, and hosts **modules**. Right now: **Deck**, **Ask Sloppy**, **Spotify**, **Space**, **Terminal**, **Stats**, **T3 Code**, **Settings**. The
+screen, and hosts **modules**. Right now: **Deck**, **Ask Sloppy**, **Spotify**, **News**, **Space**, **Terminal**, **Stats**, **T3 Code**, **Settings**. The
 command line is one module among others, not the main thing.
 
 It is one Rust program (~2,900 lines incl. UI) with the UI written in
@@ -124,6 +124,25 @@ someone logged in to the PC’s desktop. At the login screen it fails with
 `cannot open display`. On Linux, use
 `spotify` as the desktop entry for a native install or `com.spotify.Client` for Flatpak.
 For other platforms, set `command` to the launch command for that device.
+
+### News
+- **Top** has the biggest story, the world, and a column each for US politics, tech and space. Every
+  subject also has a tab of its own; **World** can be narrowed to a region.
+- The same story in several outlets is shown once ("17 outlets"). Stories rank by how many outlets
+  report them, how new they are and how high the outlets put them.
+- **Tap a story** to read it on the tablet, and pick another outlet at the right to read its version.
+  Politico, The Hill, the New York Times, the Washington Post, the Wall Street Journal, Sky News,
+  the Times of India and Phys.org don't let the app read their pages, and AP, Reuters, CNN and MS NOW
+  come as headlines only. For those, **Open on the PC** opens the page through
+  Sloppy Link.
+- **Live TV** shows which channels are live on YouTube. A tap plays one on the PC: the tablet has no
+  browser and no sound.
+- **On air** shows one story after the other, full screen. Tap the sides to step, the middle to read.
+  It keeps the screen on, and ends after 2 hours.
+
+Feeds are asked every 10 minutes while the page is open, never while it is closed. The last news stays
+in `~/.cache/assistant/news`, pictures for 3 days. The app says what it is ("personal feed reader")
+instead of posing as a browser. Add or remove feeds in `src/modules/news/sources.rs`.
 
 ### Space
 Three tabs. Drag a picture to look around, tap things to choose them, `-` / `+` to zoom.
@@ -308,6 +327,8 @@ Test without touching the tablet: `ssh tablet assistant key home|volup|voldown|p
 | `src/modules/mod.rs` | Module list (home tiles) and wiring |
 | `src/modules/system.rs` | Status bar, Settings page, power off/reboot |
 | `src/modules/spotify/` | `api.rs` Web API client · `auth.rs` PKCE login · `mod.rs` worker + UI glue |
+| `src/modules/fetch.rs` | Downloads and cached pictures for News and Space |
+| `src/modules/news/` | `sources.rs` feeds and channels · `feed.rs` reads feeds and article pages · `rank.rs` groups and sorts stories · `data.rs` downloads · `mod.rs` layout, reading, On air |
 | `src/modules/space/` | `sky.rs` orbits (SGP4), Sun, Moon, planets, passes · `scene.rs` draws the globe and sky on its own thread · `paint.rs` dots and lines · `data.rs` downloads · `mod.rs` UI glue |
 | `src/modules/terminal/mod.rs` | pty + bash, `vt100` parser, glyph rendering, keys |
 | `src/modules/smarthome/` | `tuya.rs` Tuya LAN protocol 3.5 · `iot.rs` discovery + one connection per switch · `power.rs` sleep and Wake-on-LAN · `mod.rs` lights and tailnet devices for the Deck · `bridge.rs` the same for Sloppy Web. No page of its own |
@@ -320,6 +341,7 @@ Test without touching the tablet: `ssh tablet assistant key home|volup|voldown|p
 | `src/devtools.rs` | `tap`, `swipe`, `screenshot`, `term-test` |
 | `ui/app.slint` | Window, status bar, Home, Settings, power menu |
 | `ui/spotify.slint` | Full-screen Spotify page, library grid, playlist view, device picker, home card |
+| `ui/news.slint` | News page: cards, story, On air |
 | `ui/space.slint` | Space page: tabs, side panels, launches |
 | `ui/terminal.slint` | Terminal page + on-screen keyboard |
 | `ui/stats.slint` | Stats page: section sidebar, chart card, stat grids, process list |

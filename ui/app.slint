@@ -14,6 +14,7 @@ import { TermState, TerminalPage } from "terminal.slint";
 import { WifiState, WifiNetwork, WifiPage } from "wifi.slint";
 import { StatsState, StatsPage, Series, ChartData, Stat, Meter, Part, OvTile, CoreLoad, ProcRow } from "stats.slint";
 import { SpaceState, SpacePage, SpaceLabel, SpaceFact, SpacePass, SpaceSight, SpaceLaunch } from "space.slint";
+import { NewsState, NewsPage, NewsCard, NewsOther } from "news.slint";
 import { DeckState, DeckPage, DeckTile, DeckItem } from "deck.slint";
 import { AskState, AskPage, AskMsg, AskLine } from "ask.slint";
 import { T3State, T3Page, T3Project, T3Thread, T3Msg, T3Env, T3Choice, T3InputOption, T3UsageAccount, T3UsageWindow } from "t3.slint";
@@ -21,6 +22,7 @@ import { T3State, T3Page, T3Project, T3Thread, T3Msg, T3Env, T3Choice, T3InputOp
 export { SpotifyState, Tile, Dev, TrackItem, TermState, StatsState, Series, ChartData, Stat, Meter, Part, OvTile, CoreLoad, ProcRow }
 export { WifiState, WifiNetwork }
 export { SpaceState, SpaceLabel, SpaceFact, SpacePass, SpaceSight, SpaceLaunch }
+export { NewsState, NewsCard, NewsOther }
 export { DeckState, DeckTile, DeckItem, AskState, AskMsg, AskLine }
 export { T3State, T3Project, T3Thread, T3Msg, T3Env, T3Choice, T3InputOption, T3UsageAccount, T3UsageWindow }
 
@@ -738,6 +740,7 @@ export component AppWindow inherits Window {
         if AppState.current == "terminal": TerminalPage { }
         if AppState.current == "stats": StatsPage { }
         if AppState.current == "space": SpacePage { }
+        if AppState.current == "news": NewsPage { }
         if AppState.current == "t3": T3Page { }
         if AppState.current == "deck": DeckPage { ask => { AppState.open("ask"); } }
         if AppState.current == "ask": AskPage { without-last(t) => { return DeckState.without-last(t); } }

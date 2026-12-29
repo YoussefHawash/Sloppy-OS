@@ -74,6 +74,7 @@ pub const PAGES: &[(&str, &str, &str)] = &[
     ("t3", "T3 Code", "code"),
     ("terminal", "Terminal", "terminal"),
     ("spotify", "Spotify", "music"),
+    ("space", "Space", "globe"),
     ("stats", "Stats", "chart"),
     ("ask", "Ask Sloppy", "spark"),
     ("home", "Home screen", "grid"),

@@ -411,7 +411,7 @@ export component SplitBar inherits Rectangle {
 
 // Drag to scroll: follows the finger, no fling (Flickable's fling is far too fast on
 // this screen, see spotify.slint).
-component Scroll inherits Flickable {
+export component Scroll inherits Flickable {
     interactive: false;
     content-width: self.width;
     content-height: col.preferred-height;

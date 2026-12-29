@@ -1,7 +1,7 @@
 # Assistant app
 
 `assistant` is the single app that owns the tablet: it starts at boot, draws the whole
-screen, and hosts **modules**. Right now: **Deck**, **Ask Sloppy**, **Spotify**, **Terminal**, **Stats**, **T3 Code**, **Settings**. The
+screen, and hosts **modules**. Right now: **Deck**, **Ask Sloppy**, **Spotify**, **Space**, **Terminal**, **Stats**, **T3 Code**, **Settings**. The
 command line is one module among others, not the main thing.
 
 It is one Rust program (~2,900 lines incl. UI) with the UI written in
@@ -124,6 +124,25 @@ someone logged in to the PC’s desktop. At the login screen it fails with
 `cannot open display`. On Linux, use
 `spotify` as the desktop entry for a native install or `com.spotify.Client` for Flatpak.
 For other platforms, set `command` to the launch command for that device.
+
+### Space
+Three tabs. Drag a picture to look around, tap things to choose them, `-` / `+` to zoom.
+- **Satellites**: a globe with the brightest satellites, the space stations, Starlink, GPS or the
+  geostationary ring, each where it is right now. Real time, or 1 or 10 minutes per second. The
+  chosen one shows its orbit, height, speed and its next passes over your place. **Visible**
+  means it is in sunlight while your sky is dark; the next visible pass is listed first.
+- **Night sky**: stars, constellations, the Moon (with its phase), planets and bright satellites.
+  The slider covers 12 hours either way. The list says when each planet is highest tonight and
+  which satellites to look for; tap one to jump to that moment and look that way.
+- **Launches**: a countdown to the next launch, then the ones after it, in your local time.
+
+The place is Cairo. For another one, put this in `~/.config/assistant/space.json` and restart the app:
+`{"name": "Aswan", "lat": 24.09, "lon": 32.9}`
+
+Orbits come from CelesTrak (kept 6 hours) and launches from Launch Library 2 (kept 1 hour), in
+`~/.cache/assistant/space`. Both block clients that ask too often, so don't shorten those times.
+Without internet it goes on with what it has. Neither service is told your place: passes and the
+sky are worked out on the tablet. Nothing is downloaded or drawn while the page is closed.
 
 ### Terminal
 A real `bash -l` login shell (as `theta`) with its own on-screen keyboard:
@@ -289,6 +308,7 @@ Test without touching the tablet: `ssh tablet assistant key home|volup|voldown|p
 | `src/modules/mod.rs` | Module list (home tiles) and wiring |
 | `src/modules/system.rs` | Status bar, Settings page, power off/reboot |
 | `src/modules/spotify/` | `api.rs` Web API client · `auth.rs` PKCE login · `mod.rs` worker + UI glue |
+| `src/modules/space/` | `sky.rs` orbits (SGP4), Sun, Moon, planets, passes · `scene.rs` draws the globe and sky on its own thread · `paint.rs` dots and lines · `data.rs` downloads · `mod.rs` UI glue |
 | `src/modules/terminal/mod.rs` | pty + bash, `vt100` parser, glyph rendering, keys |
 | `src/modules/smarthome/` | `tuya.rs` Tuya LAN protocol 3.5 · `iot.rs` discovery + one connection per switch · `power.rs` sleep and Wake-on-LAN · `mod.rs` lights and tailnet devices for the Deck · `bridge.rs` the same for Sloppy Web. No page of its own |
 | `src/modules/deck/` | `step.rs` the steps and their keys · `run.rs` carries them out · `world.rs` live state · `link.rs` SSH connection to the PC · `mod.rs` pages, editor, timer |
@@ -300,9 +320,11 @@ Test without touching the tablet: `ssh tablet assistant key home|volup|voldown|p
 | `src/devtools.rs` | `tap`, `swipe`, `screenshot`, `term-test` |
 | `ui/app.slint` | Window, status bar, Home, Settings, power menu |
 | `ui/spotify.slint` | Full-screen Spotify page, library grid, playlist view, device picker, home card |
+| `ui/space.slint` | Space page: tabs, side panels, launches |
 | `ui/terminal.slint` | Terminal page + on-screen keyboard |
 | `ui/stats.slint` | Stats page: section sidebar, chart card, stat grids, process list |
 | `ui/theme.slint` | Colours, icons and the shared widgets (see "The look" in section 5) |
+| `assets/space/` | Land dots and star catalogue for Space (sources and licence in its README) |
 | `assets/fonts/` | Noto Sans (+ Arabic) for the UI, DejaVu Sans Mono for labels, read-outs and the terminal (the tablet has no fonts installed) |
 
 ### Spotify module details
